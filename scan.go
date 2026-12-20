@@ -297,6 +297,10 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 			if isSample {
 				s.update(func(state *scanState) { state.FilesSampled++ })
 			}
+			// A file can be moved or changed meanwhile, for example by a cleanup. The next scan finds it again.
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, errFileChanged) {
+				continue
+			}
 			if err != nil {
 				s.update(func(state *scanState) { state.Unreadable++ })
 				continue

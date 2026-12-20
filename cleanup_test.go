@@ -269,7 +269,7 @@ func TestRecoverAfterCrash(t *testing.T) {
 func TestNoCleanupWhileScanning(t *testing.T) {
 	nas := newTestNAS(t)
 	handler := nas.handler()
-	nas.scanner.update(func(state *scanState) { state.IsRunning = true })
+	nas.scanner.update(func(state *scanState) { state.IsRunning, state.Phase = true, "files" })
 	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`), 400)
 	nas.scanner.update(func(state *scanState) { state.IsRunning = false })
 	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`), 200)

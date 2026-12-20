@@ -95,12 +95,13 @@ func (a *app) listPhotos(r *http.Request) (any, error) {
 	return a.store.photoPage(query.Get("folder"), paths, offset, limit)
 }
 
-// whileNotScanning starts a job that changes files and returns its batch.
+// whileNotScanning starts a job that changes files and returns its batch. While a scan finds files,
+// a moved file could be missed or counted twice. Later steps check each file before they read it.
 func (a *app) whileNotScanning(start func() string) (any, error) {
 	a.starting.Lock()
 	defer a.starting.Unlock()
-	if a.scanner.current().IsRunning {
-		return nil, badRequest("Wait until the scan has finished, or stop it.")
+	if state := a.scanner.current(); state.IsRunning && state.Phase == "files" {
+		return nil, badRequest("Wait until step 1 of the scan has finished, or stop it.")
 	}
 	return map[string]string{"batch": start()}, nil
 }
