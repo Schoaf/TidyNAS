@@ -16,6 +16,27 @@ var webFiles embed.FS
 type app struct {
 	auth    *auth
 	volumes string
+	store   *store
+	groups  *groupIndex
+	scanner *scanner
+}
+
+func newApp(checker loginChecker, volumes, dataFolder string) (*app, error) {
+	store, err := openStore(dataFolder)
+	if err != nil {
+		return nil, err
+	}
+	a := &app{auth: newAuth(checker), volumes: volumes, store: store, groups: &groupIndex{store: store}}
+	a.scanner, err = newScanner(store, a.groups.invalidate)
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	return a, nil
+}
+
+func (a *app) close() error {
+	a.scanner.stop()
+	return a.store.Close()
 }
 
 // userError is an error whose text is meant for the person using the app.
@@ -45,7 +66,12 @@ func (a *app) handler() http.Handler {
 	private("GET /api/session", func(r *http.Request) (any, error) {
 		return map[string]string{"user": a.auth.user(r), "version": version}, nil
 	})
-	private("GET /api/shares", func(*http.Request) (any, error) { return listShares(a.volumes) })
+	private("GET /api/shares", func(*http.Request) (any, error) { return a.sharesWithSelection() })
+	private("PUT /api/folders", a.saveFolders)
+	private("GET /api/scan", func(*http.Request) (any, error) { return a.scanner.current(), nil })
+	private("POST /api/scan", func(*http.Request) (any, error) { return nil, a.startScan() })
+	private("DELETE /api/scan", func(*http.Request) (any, error) { a.scanner.stop(); return nil, nil })
+	private("GET /api/groups", a.listGroups)
 
 	// The session cookie is also sent by pages on other ports of the NAS, so refuse their requests.
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))

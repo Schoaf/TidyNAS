@@ -2,11 +2,18 @@
 
 A cleanup tool for Synology NAS: find duplicates, review them quickly, and remember which ones are there on purpose.
 
-> **Early development:** you can sign in and see which shared folders TidyNAS can access. It does not scan or change any files yet.
+> **Early development:** TidyNAS finds exact duplicates. It only reads your files and does not change or delete any.
+
+## Features
+
+- **Exact duplicates** of any file type, sorted by the space they take up
+- **Suggested file to keep**, with the reason
+- **Quick rescans:** only new and changed files are read again
+- **Low priority:** a scan gives way to everything else on the NAS
 
 ## Planned
 
-- **Duplicates:** exact copies of any file, and similar photos, videos and music
+- **Similar files:** photos, videos and music that look or sound the same but aren't identical
 - **Intentional duplicates:** mark them once and they stay out of the list
 - **Quick photo review:** go through thumbnails and mark only what you want to keep
 - **Big files and folders:** see what takes up the space
@@ -30,6 +37,9 @@ To install by hand instead, download the `.spk` for your CPU from the [releases]
 
 1. Open **TidyNAS** from the main menu and sign in with a DSM account from the administrators group. Accounts from a domain or LDAP directory are not supported yet.
 2. Give TidyNAS access to your folders in **Control Panel > Shared Folder > Edit > Permissions > System internal user**. *Read only* is enough to find files.
+3. In TidyNAS, choose the folders to scan under **Folders**, then start the scan.
+
+Folders that start with `@`, and `#recycle` and `#snapshot`, are skipped.
 
 TidyNAS uses port 28095 over HTTP, like DSM does by default on port 5000. Your password is therefore sent unencrypted on your network. For HTTPS, add a rule in **Control Panel > Login Portal > Advanced > Reverse Proxy** that points to `http://localhost:28095`. Don't make port 28095 reachable from the internet.
 

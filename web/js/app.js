@@ -1,9 +1,10 @@
 import { api, h, run } from "./ui.js";
+import { duplicates } from "./duplicates.js";
 import { folders } from "./folders.js";
 
 // Each view renders into <main> and may return a function that cleans up after it.
-const views = { folders };
-const start = "folders";
+const views = { duplicates, folders };
+const start = "duplicates";
 
 const header = document.querySelector("header");
 const main = document.querySelector("main");

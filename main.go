@@ -20,6 +20,7 @@ var version = "dev"
 func main() {
 	addr := flag.String("addr", ":28095", "address to listen on")
 	volumes := flag.String("volumes", "/volume[0-9]*", "pattern of the volumes that hold the shared folders")
+	data := flag.String("data", ".", "folder for the database")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -27,9 +28,9 @@ func main() {
 		return
 	}
 
-	app := &app{
-		auth:    newAuth(newDSM("/etc/synoinfo.conf", "/etc/group")),
-		volumes: *volumes,
+	app, err := newApp(newDSM("/etc/synoinfo.conf", "/etc/group"), *volumes, *data)
+	if err != nil {
+		log.Fatal(err)
 	}
 	server := &http.Server{Addr: *addr, Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -49,5 +50,8 @@ func main() {
 	defer cancel()
 	if err := server.Shutdown(shutdownCtx); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Printf("shutdown: %v", err)
+	}
+	if err := app.close(); err != nil {
+		log.Printf("close: %v", err)
 	}
 }

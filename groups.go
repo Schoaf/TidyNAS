@@ -1,0 +1,167 @@
+package main
+
+import (
+	"cmp"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type groupFile struct {
+	ID       int64     `json:"id"`
+	Path     string    `json:"path"`
+	Modified time.Time `json:"modified"`
+}
+
+// group is a set of files with the same content. The first file is the suggested one to keep.
+type group struct {
+	Hash        string      `json:"hash"`
+	Size        int64       `json:"size"`
+	Type        string      `json:"type"`
+	Reclaimable int64       `json:"reclaimable"`
+	KeepReason  string      `json:"keepReason"`
+	Files       []groupFile `json:"files"`
+}
+
+// groupIndex keeps the groups in memory until something changes.
+type groupIndex struct {
+	store *store
+
+	mutex  sync.Mutex
+	groups []group // nil when outdated
+}
+
+func (g *groupIndex) invalidate() {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	g.groups = nil
+}
+
+// all returns the groups, largest reclaimable space first. Callers must not change them.
+func (g *groupIndex) all() ([]group, error) {
+	g.mutex.Lock()
+	defer g.mutex.Unlock()
+	if g.groups != nil {
+		return g.groups, nil
+	}
+	rows, err := g.store.Query(`SELECT id, path, size, mtime, hash FROM files WHERE hash <> '' AND (size, hash) IN
+		(SELECT size, hash FROM files WHERE hash <> '' GROUP BY size, hash HAVING count(*) > 1) ORDER BY size, hash`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	groups := []group{}
+	for rows.Next() {
+		var file groupFile
+		var size, mtime int64
+		var hash string
+		if err := rows.Scan(&file.ID, &file.Path, &size, &mtime, &hash); err != nil {
+			return nil, err
+		}
+		file.Modified = time.Unix(0, mtime)
+		if len(groups) == 0 || groups[len(groups)-1].Hash != hash {
+			groups = append(groups, group{Hash: hash, Size: size})
+		}
+		last := &groups[len(groups)-1]
+		last.Files = append(last.Files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for index := range groups {
+		current := &groups[index]
+		current.KeepReason = sortByKeep(current.Files)
+		current.Type = fileType(current.Files[0].Path)
+		current.Reclaimable = current.Size * int64(len(current.Files)-1)
+	}
+	slices.SortFunc(groups, func(a, b group) int {
+		return cmp.Or(cmp.Compare(b.Reclaimable, a.Reclaimable), cmp.Compare(a.Hash, b.Hash))
+	})
+	g.groups = groups
+	return groups, nil
+}
+
+var copyName = regexp.MustCompile(`(?i)(\(\d+\)|\bcopy\b|\bkopie\b)[^/]*$`)
+
+// sortByKeep puts the file to keep first and tells why it was chosen.
+func sortByKeep(files []groupFile) string {
+	isCopy := func(file groupFile) int {
+		if copyName.MatchString(filepath.Base(file.Path)) {
+			return 1
+		}
+		return 0
+	}
+	slices.SortFunc(files, func(a, b groupFile) int {
+		return cmp.Or(cmp.Compare(isCopy(a), isCopy(b)), a.Modified.Compare(b.Modified),
+			cmp.Compare(len(a.Path), len(b.Path)), cmp.Compare(a.Path, b.Path))
+	})
+	first, second := files[0], files[1]
+	switch {
+	case isCopy(first) != isCopy(second):
+		return "the others are named like copies"
+	case !first.Modified.Equal(second.Modified):
+		return "oldest file"
+	case len(first.Path) != len(second.Path):
+		return "shortest path"
+	}
+	return "first by name"
+}
+
+var fileTypes = map[string]string{}
+
+func init() {
+	for kind, extensions := range map[string]string{
+		"photo":    "jpg jpeg png gif webp bmp tif tiff heic heif avif dng cr2 cr3 nef arw orf rw2 raf pef srw psd",
+		"video":    "mp4 m4v mov mkv avi wmv mpg mpeg ts m2ts mts webm flv 3gp vob iso",
+		"music":    "mp3 flac m4a aac ogg opus wav wma aiff aif ape alac dsf",
+		"document": "pdf doc docx odt rtf txt md xls xlsx ods csv ppt pptx odp epub mobi pages numbers key",
+	} {
+		for extension := range strings.FieldsSeq(extensions) {
+			fileTypes["."+extension] = kind
+		}
+	}
+}
+
+func fileType(path string) string {
+	return cmp.Or(fileTypes[strings.ToLower(filepath.Ext(path))], "other")
+}
+
+type groupQuery struct {
+	Type, Folder, Text string
+	Offset, Limit      int
+}
+
+type groupPage struct {
+	Groups      []group `json:"groups"`
+	Total       int     `json:"total"`
+	Reclaimable int64   `json:"reclaimable"`
+}
+
+func (g *groupIndex) find(query groupQuery) (groupPage, error) {
+	page := groupPage{Groups: []group{}}
+	groups, err := g.all()
+	if err != nil {
+		return page, err
+	}
+	text := strings.ToLower(query.Text)
+	for _, candidate := range groups {
+		if query.Type != "" && candidate.Type != query.Type {
+			continue
+		}
+		if !slices.ContainsFunc(candidate.Files, func(file groupFile) bool {
+			return (query.Folder == "" || isInside(file.Path, query.Folder)) &&
+				(text == "" || strings.Contains(strings.ToLower(file.Path), text))
+		}) {
+			continue
+		}
+		if page.Total >= query.Offset && len(page.Groups) < query.Limit {
+			page.Groups = append(page.Groups, candidate)
+		}
+		page.Total++
+		page.Reclaimable += candidate.Reclaimable
+	}
+	return page, nil
+}

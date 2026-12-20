@@ -47,7 +47,7 @@ func expectStatus(t *testing.T, response *httptest.ResponseRecorder, want int) {
 }
 
 func TestAccessNeedsLogin(t *testing.T) {
-	handler := (&app{auth: newAuth(fakeChecker{}), volumes: t.TempDir()}).handler()
+	handler := newTestApp(t, t.TempDir()).handler()
 	expectStatus(t, send(t, handler, "GET", "/", "", nil), 200)
 	expectStatus(t, send(t, handler, "GET", "/healthz", "", nil), 200)
 	expectStatus(t, send(t, handler, "GET", "/api/shares", "", nil), 401)
@@ -59,7 +59,7 @@ func TestAccessNeedsLogin(t *testing.T) {
 }
 
 func TestRequestsFromOtherOriginsAreRefused(t *testing.T) {
-	handler := (&app{auth: newAuth(fakeChecker{})}).handler()
+	handler := newTestApp(t, t.TempDir()).handler()
 	request := httptest.NewRequest("POST", "http://nas:28095/api/logout", nil)
 	request.Header.Set("Origin", "http://nas:8080")
 	response := httptest.NewRecorder()
@@ -68,7 +68,7 @@ func TestRequestsFromOtherOriginsAreRefused(t *testing.T) {
 }
 
 func TestFailedLoginsAreLimited(t *testing.T) {
-	handler := (&app{auth: newAuth(fakeChecker{})}).handler()
+	handler := newTestApp(t, t.TempDir()).handler()
 	for range maxFailedLogins {
 		expectStatus(t, send(t, handler, "POST", "/api/login", `{"account":"anna","password":"wrong"}`, nil), 401)
 	}

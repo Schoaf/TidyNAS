@@ -40,3 +40,7 @@ form.login label { display: grid; gap: .2rem; }
 #toasts { position: fixed; right: 1rem; bottom: 1rem; display: grid; gap: .5rem; z-index: 20; }
 .toast { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem 1rem;
   box-shadow: 0 4px 16px #0003; max-width: 28rem; }
+progress { accent-color: var(--accent); }
+ul.files { list-style: none; margin: .5rem 0 0; padding: 0; }
+ul.files li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .35rem 0; border-top: 1px solid var(--line); }
+.badge { font-size: .85em; padding: .05rem .5rem; border-radius: 1rem; border: 1px solid var(--accent); color: var(--accent); }

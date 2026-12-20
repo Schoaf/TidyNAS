@@ -1,3 +1,4 @@
+import { scanPanel } from "./scan.js";
 import { api, h, run } from "./ui.js";
 
 export const folders = { title: "Folders", render };
@@ -9,9 +10,12 @@ function render(main) {
     list.replaceChildren(shares.length ? table(shares) : "No shared folders found.");
   };
   const refresh = h("button", { onclick: () => run(refresh, load) }, "Check again");
+  const scan = scanPanel();
   main.append(
     h("div", { class: "row" }, h("h1", { class: "grow" }, "Shared folders"), refresh),
+    h("p", { class: "muted" }, "Choose the folders to scan for duplicates."),
     list,
+    scan.element,
     h("div", { class: "panel" },
       h("h2", {}, "Give TidyNAS access to a folder"),
       h("ol", {},
@@ -22,12 +26,23 @@ function render(main) {
         h("li", {}, "Save, then choose “Check again” here."))),
   );
   run(refresh, load);
+  return scan.stop;
 }
 
 function table(shares) {
+  const save = (event) => {
+    const box = event.target;
+    const share = shares.find((candidate) => candidate.path === box.value);
+    share.isSelected = box.checked;
+    return run(box, () => api("PUT", "folders", shares.filter((candidate) => candidate.isSelected).map((candidate) => candidate.path)));
+  };
   return h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Folder"), h("th", {}, "Location"), h("th", {}, "Access"))),
+    h("thead", {}, h("tr", {}, h("th", {}, "Scan"), h("th", {}, "Folder"), h("th", {}, "Location"), h("th", {}, "Access"))),
     h("tbody", {}, shares.map((share) => h("tr", {},
+      h("td", {}, h("input", {
+        type: "checkbox", value: share.path, checked: share.isSelected, disabled: !share.isReadable,
+        "aria-label": `Scan ${share.name}`, onchange: save,
+      })),
       h("td", {}, share.name), h("td", { class: "muted path" }, share.path),
       h("td", {}, share.isWritable ? "Read/Write" : share.isReadable ? "Read only" : "No access")))));
 }

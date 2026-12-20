@@ -15,7 +15,8 @@ is_running() {
 
 start() {
     is_running && return 0
-    "$DAEMON" -addr ":$PORT" > "$LOG_FILE" 2>&1 < /dev/null &
+    # Go only treats this as a target, but it keeps the memory use low on small models.
+    GOMEMLIMIT=300MiB "$DAEMON" -addr ":$PORT" -data "$VAR_DIR" > "$LOG_FILE" 2>&1 < /dev/null &
     echo $! > "$PID_FILE"
     sleep 1
     is_running
