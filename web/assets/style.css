@@ -121,3 +121,11 @@ li img.tiny { width: 40px; height: 40px; }
 .facts { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; margin: .4rem 0 0; font-size: .85rem; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; overflow-wrap: anywhere; }
+.space { display: grid; grid-template-columns: minmax(0, 1fr) 8rem auto auto; align-items: center; gap: .25rem .75rem; margin: 0; padding: 0; list-style: none; }
+.space li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; padding: .3rem 0; border-top: 1px solid var(--line); }
+.space meter { width: 100%; }
+.space .size { text-align: right; white-space: nowrap; }
+.space button.link { padding: 0; border: 0; background: none; color: var(--accent); text-align: left; }
+.crumbs { margin: .75rem 0; }
+.space.panel { padding: .25rem 1rem; }
+.space li:first-child { border-top: 0; }

@@ -37,6 +37,7 @@ type cleanupRequest struct {
 	Keep    []fileRef        `json:"keep"`   // looked at and kept, so don't show them again
 	Moves   []moveRequest    `json:"moves"`
 	Similar []similarCleanup `json:"similar"`
+	Folders []folderSize     `json:"folders"` // to remove with everything in them
 }
 
 type cleanupFailure struct {
@@ -211,6 +212,9 @@ func (c *cleaner) clean(request cleanupRequest) string {
 		}
 		for _, group := range request.Similar {
 			c.cleanSimilar(ctx, group, result)
+		}
+		for _, folder := range request.Folders {
+			c.cleanFolder(ctx, folder, result)
 		}
 		for _, photo := range request.Photos {
 			file, err := c.store.file(photo)

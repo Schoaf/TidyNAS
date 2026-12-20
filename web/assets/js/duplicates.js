@@ -7,7 +7,7 @@ import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
 
 export const duplicates = { title: "Duplicates", render };
 
-const types = { "": "All types", photo: "Photos", video: "Videos", music: "Music", document: "Documents", other: "Other" };
+export const types = { "": "All types", photo: "Photos", video: "Videos", music: "Music", document: "Documents", other: "Other" };
 
 function render(main) {
   const type = h("select", { "aria-label": "Type" }, Object.entries(types).map(([value, text]) => h("option", { value }, text)));
