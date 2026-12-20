@@ -1,7 +1,8 @@
 name: Build
 
 # Every push and pull request: test and build the packages (download them from the run).
-# A tag like v0.1.0, matching the VERSION file, also publishes a GitHub release.
+# A tag like v0.1.0, matching the VERSION file, also publishes a GitHub release
+# and updates the Package Center source on GitHub Pages.
 on:
   push:
     branches: [master]
@@ -48,6 +49,14 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+      - name: Build package source
+        run: python3 tools/build_catalog.py
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref_type == 'tag'
+        with:
+          path: site
+
   release:
     if: github.ref_type == 'tag'
     needs: build
@@ -65,3 +74,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
+
+  package-source:
+    if: github.ref_type == 'tag'
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deploy

@@ -11,7 +11,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SPK = ROOT / "spk"
 DIST = ROOT / "dist"
-ARCHITECTURES = {"x86_64": "amd64", "armv8": "arm64"}  # Synology family -> GOARCH
+# Synology family -> GOARCH and the platforms that DSM reports for it
+ARCHITECTURES = {
+    "x86_64": (
+        "amd64",
+        "apollolake avoton braswell broadwell broadwellnk broadwellnkv2 broadwellntb broadwellntbap "
+        "bromolow cedarview coffeelake denverton epyc7002 epyc7003 epyc7003ntb geminilake geminilakenk "
+        "grantley icelaked kvmx64 purley r1000 r1000nk skylaked v1000 v1000nk",
+    ),
+    "armv8": ("arm64", "rtd1296 rtd1619 rtd1619b armada37xx"),
+}
 
 
 def add(tar, name, data, mode=0o644):
@@ -44,14 +53,14 @@ def build_payload(binary):
     return buffer.getvalue()
 
 
-def build_info(arch, version):
+def build_info(platforms, version):
     fields = {
         "package": "TidyNAS",
         "version": version,
         "os_min_ver": "7.0-40000",
         "displayname": "TidyNAS",
         "description": "Find duplicates and large files and clean them up safely.",
-        "arch": arch,
+        "arch": platforms,
         "maintainer": "Schoaf",
         "maintainer_url": "https://github.com/Schoaf/TidyNAS",
         "dsmuidir": "ui",
@@ -63,11 +72,11 @@ def build_info(arch, version):
     return "".join(f'{key}="{value}"\n' for key, value in fields.items()).encode()
 
 
-def build_package(arch, goarch, version):
+def build_package(arch, goarch, platforms, version):
     target = DIST / f"TidyNAS-{version}-{arch}.spk"
     payload = build_payload(build_binary(goarch, version))
     with tarfile.open(target, "w", format=tarfile.GNU_FORMAT) as tar:
-        add(tar, "INFO", build_info(arch, version))
+        add(tar, "INFO", build_info(platforms, version))
         add(tar, "package.tgz", payload)
         for path in sorted((SPK / "scripts").iterdir()):
             add(tar, f"scripts/{path.name}", path.read_bytes(), 0o755)
@@ -83,8 +92,8 @@ def main():
     args = parser.parse_args()
     version = f"{(ROOT / 'VERSION').read_text().strip()}-{args.build_number}"
     DIST.mkdir(exist_ok=True)
-    for arch, goarch in ARCHITECTURES.items():
-        build_package(arch, goarch, version)
+    for arch, (goarch, platforms) in ARCHITECTURES.items():
+        build_package(arch, goarch, platforms, version)
 
 
 if __name__ == "__main__":

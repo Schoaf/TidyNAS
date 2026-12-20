@@ -18,9 +18,13 @@ Everything runs on the NAS, without cloud services or telemetry.
 
 Requires DSM 7.0 or newer.
 
-1. Download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases): `x86_64` for Intel and AMD models such as the DS224+, `armv8` for 64-bit ARM models such as the DS223.
-2. In DSM, open **Package Center > Manual Install** and choose the file.
-3. Confirm the warning about the unknown publisher, then open **TidyNAS** from the main menu.
+1. In DSM, open **Package Center > Settings > Package Sources** and choose **Add**.
+2. Enter the name `TidyNAS` and the location `https://schoaf.github.io/TidyNAS/index.json`.
+3. Open **Community**, install **TidyNAS** and confirm the warning about the unknown publisher.
+
+Package Center then also offers new versions as updates.
+
+To install by hand instead, download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases) and use **Manual Install**: `x86_64` for Intel and AMD models such as the DS224+, `armv8` for 64-bit ARM models such as the DS223.
 
 TidyNAS uses port 28095.
 
@@ -35,7 +39,7 @@ python3 tools/build_spk.py
 
 The packages are written to `dist/`.
 
-To release, set the version in `VERSION`, commit, and push a matching tag such as `v0.1.0`.
+To release, set the version in `VERSION`, commit, and push a matching tag such as `v0.1.0`. The pipeline publishes the GitHub release and updates the package source.
 
 ## License
 
