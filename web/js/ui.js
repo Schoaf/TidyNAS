@@ -1,0 +1,69 @@
+// Small helpers shared by all views.
+
+/** Create an element: h("button", {class: "primary", onclick: fn}, "Text", child). */
+export function h(tag, attributes = {}, ...children) {
+  const element = document.createElement(tag);
+  for (const [key, value] of Object.entries(attributes)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith("on")) element.addEventListener(key.slice(2), value);
+    else if (["checked", "disabled", "value", "hidden", "indeterminate"].includes(key)) element[key] = value;
+    else element.setAttribute(key, value === true ? "" : value);
+  }
+  element.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
+  return element;
+}
+
+export class ApiError extends Error {
+  constructor(status, data) {
+    super(data?.error ?? `The server answered with status ${status}.`);
+    this.status = status;
+    this.data = data;
+  }
+}
+
+export async function api(method, path, body) {
+  let response;
+  try {
+    response = await fetch(`api/${path}`, {
+      method,
+      headers: body === undefined ? {} : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiError(0, { error: "TidyNAS can't be reached. Is the package running?" });
+  }
+  const data = await response.json().catch(() => null);
+  if (response.status === 401 && path !== "login") window.dispatchEvent(new Event("signed-out"));
+  if (!response.ok) throw new ApiError(response.status, data);
+  return data;
+}
+
+export function toast(message, { isError = false, action, onAction } = {}) {
+  const element = h("div", { class: `toast${isError ? " error" : ""}` }, message);
+  if (action) {
+    element.append(" ", h("button", { onclick: () => { element.remove(); onAction(); } }, action));
+  }
+  document.getElementById("toasts").append(element);
+  setTimeout(() => element.remove(), action ? 15000 : 6000);
+}
+
+/** Run an action of a button: disabled meanwhile, errors shown. */
+export async function run(button, action) {
+  if (button) button.disabled = true;
+  try {
+    return await action();
+  } catch (error) {
+    toast(error.message, { isError: true });
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+export function formatSize(bytes) {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let unit = 0;
+  while (bytes >= 1000 && unit < units.length - 1) { bytes /= 1000; unit++; }
+  return `${bytes.toLocaleString("en", { maximumFractionDigits: unit > 1 && bytes < 100 ? 1 : 0 })} ${units[unit]}`;
+}
+
+export const formatCount = (count, noun) => `${count.toLocaleString("en")} ${noun}${count === 1 ? "" : "s"}`;

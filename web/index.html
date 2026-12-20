@@ -4,14 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TidyNAS</title>
-<style>
-  :root { color-scheme: light dark; }
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 4rem auto; padding: 0 1rem; }
-</style>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="js/app.js"></script>
 </head>
 <body>
-<h1>TidyNAS</h1>
-<p>The package is installed and running. Scanning is not available yet.</p>
-<p><small>Version {{.Version}}</small></p>
+<header hidden>
+  <strong>TidyNAS</strong>
+  <nav></nav>
+  <span id="user"></span>
+  <button id="logout" class="quiet">Sign out</button>
+</header>
+<main></main>
+<div id="toasts" role="status"></div>
 </body>
 </html>

@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light dark;
+  --accent: light-dark(#0f766e, #5ebfb5);
+  --on-accent: light-dark(#fff, #06302c);
+  --line: light-dark(#d9dede, #384242);
+  --panel: light-dark(#fff, #1d2424);
+  --muted: light-dark(#5b6868, #9dabab);
+  --danger: light-dark(#b3261e, #f2998f);
+  --new: light-dark(#fff3d6, #4a3a12);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: light-dark(#f4f6f6, #141919); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .5rem 1rem;
+  background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem; flex: 1; }
+nav a { padding: .35rem .7rem; border-radius: .4rem; color: inherit; text-decoration: none; }
+nav a[aria-current] { background: var(--accent); color: var(--on-accent); }
+main { max-width: 75rem; margin: 0 auto; padding: 1rem; }
+h1 { font-size: 1.4rem; margin: .5rem 0; }
+h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
+.muted, #user { color: var(--muted); }
+.error { color: var(--danger); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; margin: .75rem 0; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.grow { flex: 1; min-width: 0; }
+.path { overflow-wrap: anywhere; }
+button, input, select { font: inherit; padding: .4rem .8rem; border-radius: .4rem; border: 1px solid var(--line);
+  background: var(--panel); color: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button.primary { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+button.danger { color: var(--danger); border-color: currentColor; }
+button.quiet { border-color: transparent; background: none; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
+form.login { max-width: 22rem; margin: 10vh auto; display: grid; gap: .75rem; }
+form.login label { display: grid; gap: .2rem; }
+#toasts { position: fixed; right: 1rem; bottom: 1rem; display: grid; gap: .5rem; z-index: 20; }
+.toast { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem 1rem;
+  box-shadow: 0 4px 16px #0003; max-width: 28rem; }

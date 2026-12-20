@@ -3,11 +3,9 @@ package main
 
 import (
 	"context"
-	"embed"
 	"errors"
 	"flag"
 	"fmt"
-	"html/template"
 	"log"
 	"net/http"
 	"os"
@@ -19,27 +17,9 @@ import (
 // version is set at build time with -ldflags "-X main.version=...".
 var version = "dev"
 
-//go:embed web/index.html
-var webFiles embed.FS
-
-var indexPage = template.Must(template.ParseFS(webFiles, "web/index.html"))
-
-func newHandler() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := indexPage.Execute(w, map[string]string{"Version": version}); err != nil {
-			log.Printf("render index: %v", err)
-		}
-	})
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		fmt.Fprintln(w, "ok")
-	})
-	return mux
-}
-
 func main() {
 	addr := flag.String("addr", ":28095", "address to listen on")
+	volumes := flag.String("volumes", "/volume[0-9]*", "pattern of the volumes that hold the shared folders")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -47,7 +27,11 @@ func main() {
 		return
 	}
 
-	server := &http.Server{Addr: *addr, Handler: newHandler(), ReadHeaderTimeout: 10 * time.Second}
+	app := &app{
+		auth:    newAuth(newDSM("/etc/synoinfo.conf", "/etc/group")),
+		volumes: *volumes,
+	}
+	server := &http.Server{Addr: *addr, Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 

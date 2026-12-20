@@ -2,7 +2,7 @@
 
 A cleanup tool for Synology NAS: find duplicates, review them quickly, and remember which ones are there on purpose.
 
-> **Early development:** the package installs and shows a start page. It does not scan or change any files yet.
+> **Early development:** you can sign in and see which shared folders TidyNAS can access. It does not scan or change any files yet.
 
 ## Planned
 
@@ -26,7 +26,12 @@ Package Center then also offers new versions as updates.
 
 To install by hand instead, download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases) and use **Manual Install**: `x86_64` for Intel and AMD models such as the DS224+, `armv8` for 64-bit ARM models such as the DS223.
 
-TidyNAS uses port 28095.
+## Set up
+
+1. Open **TidyNAS** from the main menu and sign in with a DSM account from the administrators group. Accounts from a domain or LDAP directory are not supported yet.
+2. Give TidyNAS access to your folders in **Control Panel > Shared Folder > Edit > Permissions > System internal user**. *Read only* is enough to find files.
+
+TidyNAS uses port 28095 over HTTP, like DSM does by default on port 5000. Your password is therefore sent unencrypted on your network. For HTTPS, add a rule in **Control Panel > Login Portal > Advanced > Reverse Proxy** that points to `http://localhost:28095`. Don't make port 28095 reachable from the internet.
 
 ## Build
 
