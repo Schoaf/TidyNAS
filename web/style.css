@@ -44,3 +44,10 @@ progress { accent-color: var(--accent); }
 ul.files { list-style: none; margin: .5rem 0 0; padding: 0; }
 ul.files li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; padding: .35rem 0; border-top: 1px solid var(--line); }
 .badge { font-size: .85em; padding: .05rem .5rem; border-radius: 1rem; border: 1px solid var(--accent); color: var(--accent); }
+.badge.new { background: var(--new); color: inherit; border-color: transparent; }
+dialog.panel { color: inherit; width: min(40rem, 95vw); margin: auto; }
+dialog::backdrop { background: #0008; }
+dialog form { display: grid; gap: .75rem; }
+dialog label { display: grid; gap: .2rem; }
+dialog h2, dialog p { margin: 0; }
+summary { cursor: pointer; }

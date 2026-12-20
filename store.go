@@ -23,6 +23,20 @@ var migrations = []string{`
 		hash TEXT NOT NULL DEFAULT ''
 	);
 	CREATE INDEX files_size ON files (size, sample, hash);
+`, `
+	CREATE TABLE kept_groups (
+		hash TEXT PRIMARY KEY,
+		size INTEGER NOT NULL,
+		paths TEXT NOT NULL,
+		created INTEGER NOT NULL
+	);
+	CREATE TABLE folder_rules (
+		id INTEGER PRIMARY KEY,
+		first TEXT NOT NULL,
+		second TEXT NOT NULL,
+		created INTEGER NOT NULL,
+		UNIQUE (first, second)
+	);
 `}
 
 type store struct{ *sql.DB }

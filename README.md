@@ -7,6 +7,7 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 ## Features
 
 - **Exact duplicates** of any file type, sorted by the space they take up
+- **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
 - **Suggested file to keep**, with the reason
 - **Quick rescans:** only new and changed files are read again
 - **Low priority:** a scan gives way to everything else on the NAS
@@ -14,7 +15,6 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 ## Planned
 
 - **Similar files:** photos, videos and music that look or sound the same but aren't identical
-- **Intentional duplicates:** mark them once and they stay out of the list
 - **Quick photo review:** go through thumbnails and mark only what you want to keep
 - **Big files and folders:** see what takes up the space
 - **Safe cleanup:** files go to a quarantine folder first and can be restored

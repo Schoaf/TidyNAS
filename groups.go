@@ -14,6 +14,7 @@ type groupFile struct {
 	ID       int64     `json:"id"`
 	Path     string    `json:"path"`
 	Modified time.Time `json:"modified"`
+	IsNew    bool      `json:"isNew"` // came up after the group was marked as kept
 }
 
 // group is a set of files with the same content. The first file is the suggested one to keep.
@@ -24,6 +25,7 @@ type group struct {
 	Reclaimable int64       `json:"reclaimable"`
 	KeepReason  string      `json:"keepReason"`
 	Files       []groupFile `json:"files"`
+	IsKept      bool        `json:"-"`
 }
 
 // groupIndex keeps the groups in memory until something changes.
@@ -77,6 +79,15 @@ func (g *groupIndex) all() ([]group, error) {
 		current.Type = fileType(current.Files[0].Path)
 		current.Reclaimable = current.Size * int64(len(current.Files)-1)
 	}
+	kept, err := g.store.keptGroups()
+	if err != nil {
+		return nil, err
+	}
+	rules, err := g.store.folderRules()
+	if err != nil {
+		return nil, err
+	}
+	applyDecisions(groups, kept, rules)
 	slices.SortFunc(groups, func(a, b group) int {
 		return cmp.Or(cmp.Compare(b.Reclaimable, a.Reclaimable), cmp.Compare(a.Hash, b.Hash))
 	})
@@ -148,6 +159,9 @@ func (g *groupIndex) find(query groupQuery) (groupPage, error) {
 	}
 	text := strings.ToLower(query.Text)
 	for _, candidate := range groups {
+		if candidate.IsKept {
+			continue
+		}
 		if query.Type != "" && candidate.Type != query.Type {
 			continue
 		}

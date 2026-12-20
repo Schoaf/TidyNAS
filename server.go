@@ -72,6 +72,11 @@ func (a *app) handler() http.Handler {
 	private("POST /api/scan", func(*http.Request) (any, error) { return nil, a.startScan() })
 	private("DELETE /api/scan", func(*http.Request) (any, error) { a.scanner.stop(); return nil, nil })
 	private("GET /api/groups", a.listGroups)
+	private("PUT /api/groups/{hash}/keep", a.keepGroup)
+	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
+	private("GET /api/decisions", a.listDecisions)
+	private("POST /api/rules", a.addRule)
+	private("DELETE /api/rules/{id}", a.removeRule)
 
 	// The session cookie is also sent by pages on other ports of the NAS, so refuse their requests.
 	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
