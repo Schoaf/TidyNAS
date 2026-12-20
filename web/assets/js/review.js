@@ -7,6 +7,13 @@ export const review = { title: "Photo review", render };
 const groupsPerPage = 20;
 const photosPerPage = 60;
 
+/** Photos that were probably not meant to stay. Here everything stays unless it is marked. */
+const clutter = {
+  screenshot: { title: "Screenshots", hint: "Found by their name, by a note in the file, or by the shape of a phone screen." },
+  document: { title: "Notes, receipts and documents", hint: "Photos that look like writing on paper, the most certain ones first. Letters, recipes or certificates can be among them, so look closely." },
+  failed: { title: "Blurred or dark photos", hint: "Photos without any sharp part, or nearly black ones. Fog or a soft background can look the same." },
+};
+
 const nameOf = (file) => file.path.split("/").pop();
 
 function render(main) {
@@ -17,17 +24,20 @@ function render(main) {
   let request = 0;
 
   const mode = h("select", { "aria-label": "What to review" },
-    h("option", { value: "duplicates" }, "Duplicate photos"), h("option", { value: "folder" }, "All photos in a folder"));
+    h("option", { value: "duplicates" }, "Duplicate photos"), h("option", { value: "folder" }, "All photos in a folder"),
+    h("optgroup", { label: "Probably clutter" }, Object.entries(clutter).map(([value, { title }]) => h("option", { value }, title))));
   const folder = h("select", { "aria-label": "Folder", hidden: true });
   const size = h("input", { type: "range", min: 100, max: 360, value: localStorage.getItem("thumbnail-size") ?? 180, "aria-label": "Thumbnail size" });
   const hint = h("p", { class: "muted" });
   const grid = h("div", { class: "photos" });
   const status = h("span", { class: "grow", role: "status" });
+  const markAll = h("button", { hidden: true, onclick: () => { const isKept = tiles.every((tile) => !tile.isKept); for (const tile of tiles) setKept(tile, isKept); update(); } });
   const skip = h("button", {}, "Skip these");
   const done = h("button", { class: "primary" });
-  const bar = h("div", { class: "review-bar row" }, status, skip, done);
+  const bar = h("div", { class: "review-bar row" }, status, markAll, skip, done);
 
   const isDuplicates = () => mode.value === "duplicates";
+  const isClutter = () => mode.value in clutter;
 
   // A photo counts as seen once it has loaded and most of it was on the screen.
   const observer = new IntersectionObserver((entries) => {
@@ -79,6 +89,8 @@ function render(main) {
       ? `${formatCount(total, isDuplicates() ? "group" : "photo")} to review. On this page: ${removed.length} to remove (${formatSize(bytes)}), ${left} left alone.`
       : "Nothing left to review here.";
     done.textContent = removed.length ? `Done, next: remove ${removed.length}` : "Done, next";
+    markAll.hidden = !isClutter() || !tiles.length;
+    markAll.textContent = tiles.every((tile) => !tile.isKept) ? "Keep all on this page" : "Remove all on this page";
     done.disabled = !groups.length && !photos.length && !keep.length;
     skip.disabled = !tiles.length;
   };
@@ -180,7 +192,8 @@ function render(main) {
     const current = ++request;
     const query = isDuplicates()
       ? `groups?${new URLSearchParams({ type: "photo", offset, limit: groupsPerPage })}`
-      : `photos?${new URLSearchParams({ folder: folder.value, offset, limit: photosPerPage })}`;
+      : isClutter() ? `clutter?${new URLSearchParams({ kind: mode.value, offset, limit: photosPerPage })}`
+        : `photos?${new URLSearchParams({ folder: folder.value, offset, limit: photosPerPage })}`;
     const page = await api("GET", query);
     if (current !== request) return;
     observer.disconnect();
@@ -201,12 +214,18 @@ function render(main) {
             ].filter(Boolean))))));
       }
     } else {
-      grid.append(...page.photos.map((file) => addTile(file, null, false, nameOf(file))));
+      grid.append(...page.photos.map((file) => addTile(file, null, isClutter(), nameOf(file))));
     }
     if (!tiles.length && offset > 0) { offset = 0; await load(); return; }
     hint.textContent = isDuplicates()
       ? "Click the photos to keep. One of each group is already marked. Green parts are the same in all copies, yellow ones similar, red ones different."
-      : "Click the photos to keep. All others on the page go to quarantine, even if there is no other copy.";
+      : isClutter() ? `${clutter[mode.value].hint} Click the photos to remove. All others on the page stay and are not shown here again.`
+        : "Click the photos to keep. All others on the page go to quarantine, even if there is no other copy.";
+    if (isClutter()) {
+      const { isRunning } = await api("GET", "analysis");
+      if (current !== request) return;
+      if (isRunning) hint.textContent += " TidyNAS is still looking into your photos, so more can follow.";
+    }
     update();
     window.scrollTo(0, 0);
   };
@@ -239,8 +258,8 @@ function render(main) {
     await load();
   }).then(update));
   mode.addEventListener("change", () => run(null, async () => {
-    folder.hidden = isDuplicates();
-    if (!isDuplicates()) await loadFolders();
+    folder.hidden = mode.value !== "folder";
+    if (!folder.hidden) await loadFolders();
     offset = 0;
     await load();
   }));

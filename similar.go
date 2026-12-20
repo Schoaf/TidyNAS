@@ -88,6 +88,9 @@ func groupPhotos(ctx context.Context, s *store) error {
 	if err != nil {
 		return err
 	}
+	if err := findClutter(ctx, s, photos); err != nil {
+		return err
+	}
 	photos = slices.DeleteFunc(photos, func(file analyzedFile) bool {
 		return len(file.prints) != printBytes || file.picture().contrast() < minContrast
 	})

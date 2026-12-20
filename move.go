@@ -108,7 +108,7 @@ func (c *cleaner) move(ctx context.Context, file indexedFile, target, batch stri
 		if _, err := tx.Exec("INSERT INTO files (path, size, mtime, scan, hash) VALUES (?, ?, ?, 0, ?)", target, file.size, file.mtime, file.hash); err != nil {
 			return err
 		}
-		for _, table := range []string{"details", "similar"} {
+		for _, table := range []string{"details", "similar", "clutter"} {
 			if _, err := tx.Exec("UPDATE OR REPLACE "+table+" SET path = ? WHERE path = ?", target, file.path); err != nil {
 				return err
 			}

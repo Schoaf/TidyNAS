@@ -89,6 +89,8 @@ var migrations = []string{`
 		created INTEGER NOT NULL,
 		batch TEXT NOT NULL
 	);
+`, `
+	CREATE TABLE clutter (path TEXT PRIMARY KEY, kind TEXT NOT NULL, score REAL NOT NULL);
 `}
 
 type store struct{ *sql.DB }

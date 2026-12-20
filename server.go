@@ -104,6 +104,7 @@ func (a *app) handler() http.Handler {
 	private("GET /api/space", a.showSpace)
 	private("GET /api/space/files", a.listLargest)
 	private("GET /api/photos", a.listPhotos)
+	private("GET /api/clutter", a.listClutter)
 	private("GET /api/photos/folders", func(*http.Request) (any, error) { return a.store.photoFolders() })
 	mux.Handle("GET /api/thumbnail", a.auth.require(a.thumbs))
 	private("GET /api/cleanup", func(*http.Request) (any, error) { return a.cleaner.status(), nil })

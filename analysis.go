@@ -20,17 +20,19 @@ import (
 
 // details is what TidyNAS reads from the content of a file to compare it with similar ones.
 type details struct {
-	Width       int       `json:"width,omitempty"`
-	Height      int       `json:"height,omitempty"`
-	Taken       time.Time `json:"taken,omitzero"`
-	Camera      string    `json:"camera,omitempty"`
-	HasLocation bool      `json:"hasLocation,omitempty"`
-	Sharpness   float64   `json:"sharpness,omitempty"`
-	Duration    float64   `json:"duration,omitempty"` // in seconds
-	Artist      string    `json:"artist,omitempty"`
-	Title       string    `json:"title,omitempty"`
-	Album       string    `json:"album,omitempty"`
-	IsLossless  bool      `json:"isLossless,omitempty"`
+	Width        int       `json:"width,omitempty"`
+	Height       int       `json:"height,omitempty"`
+	Taken        time.Time `json:"taken,omitzero"`
+	Camera       string    `json:"camera,omitempty"`
+	HasLocation  bool      `json:"hasLocation,omitempty"`
+	Sharpness    float64   `json:"sharpness,omitempty"`
+	Duration     float64   `json:"duration,omitempty"` // in seconds
+	Artist       string    `json:"artist,omitempty"`
+	Title        string    `json:"title,omitempty"`
+	Album        string    `json:"album,omitempty"`
+	IsLossless   bool      `json:"isLossless,omitempty"`
+	IsScreenshot bool      `json:"isScreenshot,omitempty"`
+	Look         *look     `json:"look,omitempty"`
 }
 
 type analysisState struct {
@@ -62,7 +64,7 @@ type analysisStep struct {
 
 func analysisSteps() []analysisStep {
 	return []analysisStep{
-		{kindPhoto, "1", nil, readPhoto, groupPhotos},
+		{kindPhoto, "2", nil, readPhoto, groupPhotos},
 		{kindVideo, "1", nil, readVideo, groupVideos},
 		{kindVideo, "1 " + ffmpeg(), (*store).videosForFrames, readFrames, groupVideos},
 		{kindMusic, "1", nil, readMusic, groupMusic},
@@ -225,7 +227,7 @@ func readDetails(ctx context.Context, step analysisStep, file foundFile) (found 
 func readPhoto(_ context.Context, open *os.File, file foundFile) (details, []byte, error) {
 	start := readStart(open)
 	metadata := readExif(start)
-	found := details{Taken: metadata.taken, Camera: metadata.camera, HasLocation: metadata.hasLocation}
+	found := details{Taken: metadata.taken, Camera: metadata.camera, HasLocation: metadata.hasLocation, IsScreenshot: isScreenshotFile(start)}
 	if _, err := open.Seek(0, io.SeekStart); err != nil {
 		return found, nil, err
 	}
@@ -250,6 +252,8 @@ func readPhoto(_ context.Context, open *os.File, file foundFile) (details, []byt
 		return found, nil, err
 	}
 	found.Sharpness = sharpness(picture)
+	seen := newLook(picture)
+	found.Look = &seen
 	return found, newPrint(picture), nil
 }
 
