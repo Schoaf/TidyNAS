@@ -24,7 +24,8 @@ export function compareFiles(files) {
   else if (new Set(names).size < names.length) result.name = ["similar", "Some copies have the same name, others a different one."];
   else result.name = ["different", "The copies have different names."];
 
-  const days = files.map((file) => new Date(file.modified).getTime());
+  // Copying often drops the fractions of a second.
+  const days = files.map((file) => Math.floor(new Date(file.modified).getTime() / 1000));
   result.date = days.every((day) => day === days[0])
     ? ["same", "All copies have the same file date."]
     : ["different", "The file dates differ. The date taken inside a photo is still the same."];

@@ -7,7 +7,7 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 ## Features
 
 - **Exact duplicates** of any file type, sorted by the space they take up
-- **Whole folders at once:** duplicates that are in the same folders are one entry, so a photo album that was synced twice takes one click. TidyNAS shows which files are missing in the folder you keep and can move them there
+- **Whole folders at once:** duplicates that are in the same folders are one entry, so a photo album that was synced twice takes one click. Files whose copies differ in name or date are listed separately and not selected. TidyNAS shows which files are missing in the folder you keep and can move them there
 - **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
 - **Comparison at a glance:** green, yellow and red show whether name, folder and date of the copies are the same, similar or different, and which part of the path differs
 - **Suggested file to keep**, with the reason. A copy that was sorted into a folder of its own beats one in a general, backup or upload folder

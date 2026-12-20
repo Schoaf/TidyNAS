@@ -107,3 +107,6 @@ dialog.preview .files { max-height: 25vh; overflow: auto; }
 li img.tiny { width: 40px; height: 40px; }
 .cluster details { margin-top: .5rem; }
 .cluster details .files { max-height: 45vh; overflow: auto; }
+.cluster-part { margin-top: .75rem; padding-top: .75rem; border-top: 1px solid var(--line); }
+.cluster-part.deviating { padding: .75rem; border: 1px solid var(--similar); border-radius: .5rem; }
+.copy { display: block; }

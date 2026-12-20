@@ -1,10 +1,11 @@
 // One entry for all duplicates that are in the same folders.
 import { cleanUp } from "./cleanup.js";
-import { compareFiles, markedPath } from "./compare.js";
+import { compareFiles, comparisonBadges, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { formatCount, formatSize, h, run, thumbnailURL } from "./ui.js";
 
 const maxPreviews = 10;
+const maxOpenFiles = 50;
 const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/"));
 const nameOf = (path) => path.split("/").pop();
 
@@ -17,7 +18,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
   }));
   const notes = folders.map(() => h("span", { class: "compare" }));
   const groupBoxes = groups.map((group) => h("input", {
-    type: "checkbox", checked: true, "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => updateButton(),
+    type: "checkbox", "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => { updateParts(); updateButton(); },
   }));
   const moving = h("div");
   let moves = []; // {box, file}
@@ -100,19 +101,10 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
           h("span", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleDateString()}`))))));
   };
 
-  const list = h("ul", { class: "files" });
-  const details = h("details", {
-    ontoggle: () => {
-      if (!details.open || list.children.length) return;
-      list.append(...groups.map((group, index) => h("li", {},
-        h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
-          h("span", { class: "grow" }, [...new Set(group.files.map((file) => nameOf(file.path)))].join(", "))),
-        group.files.some((file) => file.isNew) && h("span", { class: "badge new" }, "New copy"),
-        h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));
-    },
-  }, h("summary", {}, `Show ${formatCount(groups.length, "file")}`), h("p", { class: "muted" }, "Unchecked files are left as they are."), list);
+  const parts = partsOf(groups);
+  const sections = parts.map((part) => partSection(part, parts.length > 1, groupBoxes));
+  const updateParts = () => { for (const section of sections) section.update(); };
 
-  const photos = groups.filter((group) => group.type === "photo").slice(0, maxPreviews);
   const reclaimable = groups.reduce((sum, group) => sum + group.reclaimable, 0);
   const panel = h("section", { class: "panel cluster" },
     h("div", { class: "row" },
@@ -124,10 +116,76 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
       notes[index],
       h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),
-    photos.length > 0 && h("div", { class: "strip" }, photos.map((group) => picture(group.files[0], "", group.type))),
-    moving, details);
+    sections.map((section) => section.element), moving);
+  panel.addEventListener("part-changed", () => updateButton());
+  updateParts();
   update();
   return panel;
+}
+
+/**
+ * Split the groups by what their copies have in common, so that nothing hides in a summary.
+ * Files whose copies differ in name or date are only selected when that is so for most of them.
+ */
+function partsOf(groups) {
+  const parts = new Map();
+  groups.forEach((group, index) => {
+    const comparison = compareFiles(group.files);
+    const key = JSON.stringify([comparison.name, comparison.date]);
+    if (!parts.has(key)) parts.set(key, { comparison, items: [] });
+    parts.get(key).items.push({ group, index, comparison });
+  });
+  const isEqual = ({ comparison }) => comparison.name[0] === "same" && comparison.date[0] === "same";
+  const sorted = [...parts.values()].sort((a, b) => b.items.length - a.items.length || isEqual(b) - isEqual(a));
+  for (const part of sorted) part.isSelected = isEqual(part) || part.items.length > groups.length / 2;
+  return sorted.sort((a, b) => b.isSelected - a.isSelected);
+}
+
+const isMedia = (type) => ["photo", "video", "music"].includes(type);
+
+/** The files of one part: what their copies have in common, and the files themselves. */
+function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes) {
+  const boxes = items.map(({ index }) => groupBoxes[index]);
+  for (const box of boxes) box.checked = isSelected;
+  const count = formatCount(items.length, "file");
+  const title = `${count}: ${comparison.name[0]} name, ${comparison.date[0]} date`;
+  const all = h("input", {
+    type: "checkbox",
+    onchange: () => {
+      for (const box of boxes) box.checked = all.checked;
+      element.dispatchEvent(new Event("part-changed", { bubbles: true }));
+    },
+  });
+
+  const list = h("ul", { class: "files" });
+  const fill = () => {
+    if (list.children.length) return;
+    list.append(...items.map(({ group, index, comparison: own }) => h("li", {},
+      h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
+        h("span", { class: "grow" }, group.files.map((file) => h("span", { class: "copy" },
+          markedPath(file, own, true), " ",
+          h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
+          file.isNew && h("span", { class: "badge new" }, "New copy"))))),
+      h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));
+  };
+  const details = h("details", { ontoggle: () => details.open && fill() },
+    h("summary", {}, `Show ${count}`), h("p", { class: "muted" }, "Unchecked files are left as they are."), list);
+  details.open = !isSelected && items.length <= maxOpenFiles;
+
+  const photos = items.filter(({ group }) => group.type === "photo").slice(0, maxPreviews);
+  const type = items.every(({ group }) => isMedia(group.type)) ? items[0].group.type : "other";
+  const element = h("div", { class: `cluster-part${isSelected ? "" : " deviating"}` },
+    hasOthers ? h("label", {}, all, " ", h("strong", {}, title)) : h("strong", {}, title),
+    !isSelected && h("span", { class: "muted" }, " Not selected, because the copies differ in name or date."),
+    comparisonBadges(comparison, type),
+    isSelected && photos.length > 0 && h("div", { class: "strip" }, photos.map(({ group }) => picture(group.files[0], "", group.type))),
+    details);
+  const update = () => {
+    const checked = boxes.filter((box) => box.checked).length;
+    all.checked = checked === boxes.length;
+    all.indeterminate = checked > 0 && checked < boxes.length;
+  };
+  return { element, update };
 }
 
 function picture(file, className, type = file.type) {
