@@ -27,15 +27,17 @@ type scanState struct {
 	Files     int    `json:"files"`
 	Bytes     int64  `json:"bytes"`
 	// How much the last scan found in the same folders, and the folders where that is not known.
-	BytesExpected  int64     `json:"bytesExpected"`
-	UnknownFolders []string  `json:"unknownFolders"`
-	FilesToSample  int       `json:"filesToSample"`
-	FilesSampled   int       `json:"filesSampled"`
-	BytesToRead    int64     `json:"bytesToRead"`
-	BytesRead      int64     `json:"bytesRead"`
-	Unreadable     int       `json:"unreadable"`
-	Result         string    `json:"result"` // done, stopped, failed
-	Finished       time.Time `json:"finished"`
+	BytesExpected  int64    `json:"bytesExpected"`
+	UnknownFolders []string `json:"unknownFolders"`
+	FilesToSample  int      `json:"filesToSample"`
+	FilesSampled   int      `json:"filesSampled"`
+	BytesToRead    int64    `json:"bytesToRead"`
+	BytesRead      int64    `json:"bytesRead"`
+	Unreadable     int      `json:"unreadable"`
+	Result         string   `json:"result"` // done, paused, failed; stopped in older versions
+	// The folders of this scan. A paused one continues only with the same folders.
+	Folders  []string  `json:"folders"`
+	Finished time.Time `json:"finished"`
 }
 
 type scanner struct {
@@ -65,7 +67,22 @@ func (s *scanner) update(change func(*scanState)) {
 	change(&s.state)
 }
 
-func (s *scanner) start(folders []string) error {
+// canContinue tells whether a paused scan of these folders can go on where it was.
+// A scan paused while finding files starts over, because the list of files is not complete.
+func (s *scanner) canContinue(folders []string) bool {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.canContinueLocked(withoutNested(folders))
+}
+
+func (s *scanner) canContinueLocked(folders []string) bool {
+	state := s.state
+	return !state.IsRunning && (state.Result == "paused" || state.Result == "stopped") &&
+		(state.Phase == "samples" || state.Phase == "hashes") && slices.Equal(state.Folders, folders)
+}
+
+// start continues a paused scan, or starts a new one when there is none or isFresh is set.
+func (s *scanner) start(folders []string, isFresh bool) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if s.state.IsRunning {
@@ -74,25 +91,32 @@ func (s *scanner) start(folders []string) error {
 	if len(folders) == 0 {
 		return badRequest("Choose at least one folder first.")
 	}
+	folders = withoutNested(folders)
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
 	wasComplete := s.state.Result == "done"
-	s.state = scanState{IsRunning: true, Phase: "files", UnknownFolders: []string{}}
+	isContinued := !isFresh && s.canContinueLocked(folders)
+	if isContinued {
+		s.state.IsRunning, s.state.Result = true, ""
+	} else {
+		s.state = scanState{IsRunning: true, Phase: "files", UnknownFolders: []string{}, Folders: folders}
+	}
 	go func() {
 		defer close(s.done)
 		defer cancel()
 		// The thread stays locked and ends with this goroutine, so only the scan gets the low priority.
 		runtime.LockOSThread()
 		lowerPriority()
-		folders := withoutNested(folders)
-		err := s.expect(folders, wasComplete)
-		if err == nil {
+		var err error
+		if isContinued {
+			err = s.hashCandidates(ctx)
+		} else if err = s.expect(folders, wasComplete); err == nil {
 			err = s.scan(ctx, folders)
 		}
 		s.update(func(state *scanState) {
 			state.IsRunning, state.Result, state.Finished = false, "done", time.Now()
 			if errors.Is(err, context.Canceled) {
-				state.Result = "stopped"
+				state.Result = "paused"
 			} else if err != nil {
 				log.Printf("scan: %v", err)
 				state.Result = "failed"
@@ -106,7 +130,16 @@ func (s *scanner) start(folders []string) error {
 	return nil
 }
 
-// stop ends a running scan and waits for it. What was found so far is kept.
+// remember saves the state as paused, so that the scan can go on after the package was ended without a pause.
+func (s *scanner) remember() {
+	state := s.current()
+	state.IsRunning, state.Result, state.Finished = false, "paused", time.Now()
+	if err := s.store.setSetting("last_scan", state); err != nil {
+		log.Printf("save scan state: %v", err)
+	}
+}
+
+// stop pauses a running scan and waits for it. What was found so far is kept.
 func (s *scanner) stop() {
 	s.mutex.Lock()
 	cancel, done := s.cancel, s.done
@@ -247,6 +280,7 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 }
 
 // hashCandidates narrows files of the same size down by a small sample, then reads them completely.
+// A paused scan goes on with the step where it was. Files that are done are not read again.
 func (s *scanner) hashCandidates(ctx context.Context) error {
 	steps := []struct {
 		query, update string
@@ -263,13 +297,24 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 				(SELECT size, sample FROM files WHERE sample <> '' GROUP BY size, sample HAVING count(*) > 1) ORDER BY size DESC`,
 			"UPDATE files SET hash = ? WHERE path = ? AND size = ? AND mtime = ?",
 			func(ctx context.Context, file *os.File, _ int64) (string, error) {
-				return hashAll(ctx, file, func(count int) {
+				var read int64
+				hash, err := hashAll(ctx, file, func(count int) {
+					read += int64(count)
 					s.update(func(state *scanState) { state.BytesRead += int64(count) })
 				})
+				if ctx.Err() != nil { // the file is read again from the start
+					s.update(func(state *scanState) { state.BytesRead -= read })
+				}
+				return hash, err
 			},
 		},
 	}
-	for index, step := range steps {
+	first := 0
+	if s.current().Phase == "hashes" {
+		first = 1
+	}
+	for index, step := range steps[first:] {
+		index += first
 		files, err := s.queryFiles(step.query)
 		if err != nil {
 			return err
@@ -279,13 +324,15 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 		for _, file := range files {
 			total += file.size
 		}
+		// What was done before a pause counts too.
 		s.update(func(state *scanState) {
 			if isSample {
-				state.Phase, state.FilesToSample = "samples", len(files)
+				state.Phase, state.FilesToSample = "samples", state.FilesSampled+len(files)
 			} else {
-				state.Phase, state.BytesToRead = "hashes", total
+				state.Phase, state.BytesToRead = "hashes", state.BytesRead+total
 			}
 		})
+		s.remember()
 		for _, file := range files {
 			if ctx.Err() != nil {
 				return ctx.Err()

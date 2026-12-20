@@ -63,7 +63,7 @@ func (n *testNAS) scan() {
 	if err := n.store.setSetting("folders", folders); err != nil {
 		n.t.Fatal(err)
 	}
-	if err := n.startScan(); err != nil {
+	if err := n.startScan(true); err != nil {
 		n.t.Fatal(err)
 	}
 	<-n.scanner.done
@@ -184,14 +184,14 @@ func TestGroupFilters(t *testing.T) {
 func TestStopScan(t *testing.T) {
 	nas := newTestNAS(t)
 	nas.write("photo/a.jpg", "same")
-	if err := nas.scanner.start([]string{nas.path("photo")}); err != nil {
+	if err := nas.scanner.start([]string{nas.path("photo")}, false); err != nil {
 		t.Fatal(err)
 	}
 	nas.scanner.stop()
 	if nas.scanner.current().IsRunning {
 		t.Error("still running")
 	}
-	if err := nas.scanner.start(nil); err == nil {
+	if err := nas.scanner.start(nil, false); err == nil {
 		t.Error("a scan without folders should be refused")
 	}
 }
@@ -210,4 +210,66 @@ func TestSaveFolders(t *testing.T) {
 	expectStatus(t, send(t, handler, "POST", "/api/scan", ""), 200)
 	<-nas.scanner.done
 	expectStatus(t, send(t, handler, "GET", "/api/groups?type=photo", ""), 200)
+}
+
+func TestContinueScan(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("photo/a.jpg", "same")
+	nas.write("photo/b.jpg", "same")
+	nas.scan()
+	// As if the scan had been paused while it read the files completely.
+	if _, err := nas.store.Exec("UPDATE files SET hash = ''"); err != nil {
+		t.Fatal(err)
+	}
+	nas.scanner.update(func(state *scanState) { state.Result, state.Phase, state.BytesRead = "paused", "hashes", 4 })
+	nas.write("photo/c.jpg", "same")
+	handler := nas.handler()
+	response := send(t, handler, "GET", "/api/scan", "")
+	if !bytes.Contains(response.Body.Bytes(), []byte(`"canContinue":true`)) {
+		t.Fatalf("can't continue: %s", response.Body)
+	}
+	// Removing is allowed after step 1.
+	nas.scanner.update(func(state *scanState) { state.IsRunning = true })
+	if _, err := nas.whileNotScanning(func() string { return "" }); err != nil {
+		t.Errorf("cleanup refused in step 3: %v", err)
+	}
+	nas.scanner.update(func(state *scanState) { state.Phase = "files" })
+	if _, err := nas.whileNotScanning(func() string { return "" }); err == nil {
+		t.Error("cleanup allowed while files are found")
+	}
+	nas.scanner.update(func(state *scanState) { state.IsRunning, state.Phase = false, "hashes" })
+
+	expectStatus(t, send(t, handler, "POST", "/api/scan", ""), 200)
+	<-nas.scanner.done
+	state := nas.scanner.current()
+	if state.Result != "done" || state.BytesRead != 12 || state.BytesToRead != 12 {
+		t.Errorf("state = %+v", state)
+	}
+	// Step 1 was skipped, so the new file is not known yet. A scan from the start finds it.
+	if got := strings.Join(nas.groupNames(), " "); got != "photo/a.jpg photo/b.jpg" {
+		t.Errorf("after continuing: %s", got)
+	}
+	if nas.scanner.canContinue(state.Folders) {
+		t.Error("a finished scan can't continue")
+	}
+	expectStatus(t, send(t, handler, "POST", "/api/scan?from=start", ""), 200)
+	<-nas.scanner.done
+	if got := strings.Join(nas.groupNames(), " "); got != "photo/a.jpg photo/b.jpg photo/c.jpg" {
+		t.Errorf("after a new scan: %s", got)
+	}
+}
+
+func TestPauseScan(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("photo/a.jpg", "same")
+	nas.scan()
+	folders := []string{nas.path("photo")}
+	nas.scanner.update(func(state *scanState) { state.Result, state.Phase = "paused", "files" })
+	if nas.scanner.canContinue(folders) {
+		t.Error("a scan paused in step 1 starts over")
+	}
+	nas.scanner.update(func(state *scanState) { state.Phase = "samples" })
+	if !nas.scanner.canContinue(folders) || nas.scanner.canContinue([]string{nas.path("video")}) {
+		t.Error("only a scan of the same folders continues")
+	}
 }

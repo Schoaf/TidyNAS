@@ -116,11 +116,11 @@ function analysisPanel(onFinished) {
     text.textContent = state.isRunning
       ? `Looking into ${state.kind || "file"} files… ${counts}. The first time can take hours. You can already clean up.`
       : state.result === "failed" ? "Looking for similar files failed. The log of the package has the details."
-        : "Looking for similar files was stopped. It continues where it was.";
+        : "Looking for similar files was paused. It continues where it was.";
     bar.hidden = !state.isRunning;
     bar.max = state.total || 1;
     bar.value = state.done;
-    button.textContent = state.isRunning ? "Stop" : "Continue";
+    button.textContent = state.isRunning ? "Pause" : "Continue";
     button.onclick = () => run(button, async () => { await api(state.isRunning ? "DELETE" : "POST", "analysis"); wasRunning = true; await refresh(); });
     if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 2000);
     if (wasRunning && !state.isRunning) onFinished();

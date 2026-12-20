@@ -45,15 +45,11 @@ func (a *app) saveFolders(r *http.Request) (any, error) {
 	return nil, a.store.setSetting("folders", folders)
 }
 
-func (a *app) startScan() error {
-	a.starting.Lock()
-	defer a.starting.Unlock()
-	if a.cleaner.status().Pending > 0 {
-		return badRequest("Files are being cleaned up. Try again in a moment.")
-	}
+// scanFolders returns the chosen folders that TidyNAS can read.
+func (a *app) scanFolders() ([]string, error) {
 	shares, err := a.sharesWithSelection()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	folders := []string{}
 	for _, share := range shares {
@@ -61,8 +57,34 @@ func (a *app) startScan() error {
 			folders = append(folders, share.Path)
 		}
 	}
+	return folders, nil
+}
+
+func (a *app) scanState(*http.Request) (any, error) {
+	folders, err := a.scanFolders()
+	if err != nil {
+		return nil, err
+	}
+	return struct {
+		scanState
+		CanContinue bool `json:"canContinue"`
+	}{a.scanner.current(), a.scanner.canContinue(folders)}, nil
+}
+
+// startScan continues a paused scan, unless the request asks to start over.
+func (a *app) startScan(isFresh bool) error {
+	a.starting.Lock()
+	defer a.starting.Unlock()
+	folders, err := a.scanFolders()
+	if err != nil {
+		return err
+	}
+	// Only finding files can't go along with a cleanup, see whileNotScanning.
+	if (isFresh || !a.scanner.canContinue(folders)) && a.cleaner.status().Pending > 0 {
+		return badRequest("Files are being cleaned up. Try again in a moment.")
+	}
 	a.analyzer.stop() // it starts again after the scan
-	return a.scanner.start(folders)
+	return a.scanner.start(folders, isFresh)
 }
 
 func (a *app) groupQuery(r *http.Request) groupQuery {
@@ -101,7 +123,7 @@ func (a *app) whileNotScanning(start func() string) (any, error) {
 	a.starting.Lock()
 	defer a.starting.Unlock()
 	if state := a.scanner.current(); state.IsRunning && state.Phase == "files" {
-		return nil, badRequest("Wait until step 1 of the scan has finished, or stop it.")
+		return nil, badRequest("Wait until step 1 of the scan has finished, or pause the scan.")
 	}
 	return map[string]string{"batch": start()}, nil
 }

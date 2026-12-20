@@ -6,10 +6,11 @@ export function scanPanel(onFinished) {
   const text = h("div", { class: "grow", role: "status" });
   const bar = h("progress", { hidden: true, "aria-label": "Scan progress" });
   const button = h("button", { class: "primary" });
+  const fresh = h("button", { class: "quiet", hidden: true, title: "Forget where the paused scan was and find all files again." }, "Start over");
   const summary = h("summary", { title: "Show all steps" });
   const list = stepList();
   const details = h("details", { class: "grow", hidden: true }, summary, list.element);
-  const element = h("div", { class: "panel row" }, text, details, bar, button);
+  const element = h("div", { class: "panel row" }, text, details, bar, fresh, button);
   let timer;
   let wasRunning = false;
   let isStopped = false;
@@ -35,13 +36,17 @@ export function scanPanel(onFinished) {
       sizes = undefined; // ask again in the next scan
       text.textContent = describe(state);
     }
-    button.textContent = state.isRunning ? "Stop" : "Scan now";
+    button.textContent = state.isRunning ? "Pause" : state.canContinue ? "Continue" : "Scan now";
+    button.title = state.isRunning ? "Stop for now. Continue picks up at the same step." : "";
     button.className = state.isRunning ? "" : "primary";
-    button.onclick = () => run(button, async () => {
-      await api(state.isRunning ? "DELETE" : "POST", "scan");
+    fresh.hidden = !state.canContinue;
+    const act = (clicked, path) => run(clicked, async () => {
+      await api(state.isRunning ? "DELETE" : "POST", path);
       wasRunning = true; // a short scan can end before the next look
       await refresh();
     });
+    button.onclick = () => act(button, "scan");
+    fresh.onclick = () => act(fresh, "scan?from=start");
     if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 1000);
     if (wasRunning && !state.isRunning) onFinished?.();
     wasRunning = state.isRunning;
@@ -111,6 +116,14 @@ function stepList() {
   return { element: h("ul", { class: "files steps" }, rows.map((row) => row.element)), update };
 }
 
+function pausedText(state, finished) {
+  const index = Math.max(0, phases.indexOf(state.phase));
+  const where = `Paused on ${finished} in step ${index + 1} of ${steps.length}, ${steps[index].name}.`;
+  if (state.canContinue) return `${where} Continue picks up there.`;
+  if (index === 0) return `${where} The next scan starts over. Files that were read before are not read again.`;
+  return `${where} The chosen folders changed since, so the next scan starts over.`;
+}
+
 function describe(state) {
   const files = `${formatCount(state.files, "file")} (${formatSize(state.bytes)})`;
   if (!state.result) return "No scan yet.";
@@ -118,7 +131,8 @@ function describe(state) {
   const unreadable = state.unreadable ? ` ${formatCount(state.unreadable, "file or folder", "files or folders")} could not be read.` : "";
   return {
     done: `Last scan: ${finished}, ${files}.${unreadable}`,
-    stopped: `The scan was stopped on ${finished}. The next one continues from there.`,
+    paused: pausedText(state, finished),
+    stopped: pausedText(state, finished),
     failed: `The scan failed on ${finished}. The log of the package has the details.`,
   }[state.result];
 }
