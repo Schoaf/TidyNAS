@@ -1,4 +1,5 @@
 import { showFailures, waitForBatch } from "./cleanup.js";
+import { fileStationLink } from "./dsm.js";
 import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
 
 export const quarantine = { title: "Quarantine", render };
@@ -41,7 +42,7 @@ function render(main) {
       ontoggle: () => {
         if (rows.children.length) return;
         rows.append(...items.map((item) => h("li", {},
-          h("span", { class: "grow path" }, item.original),
+          h("span", { class: "grow path" }, item.original, " ", fileStationLink(item.original)),
           h("span", { class: "muted" }, formatSize(item.size)),
           h("button", { onclick: (event) => restore(event.target, { id: item.id }) }, "Restore"),
           h("button", { class: "danger", onclick: (event) => remove(event.target, { id: item.id }, [item]) }, "Delete…"))));

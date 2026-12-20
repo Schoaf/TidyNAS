@@ -2,6 +2,7 @@ import { cleanUp } from "./cleanup.js";
 import { clusterPanel } from "./cluster.js";
 import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
+import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
 import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
 
@@ -92,7 +93,7 @@ function groupPanel(group, reload) {
       keep, remove),
     comparisonBadges(comparison, group.type),
     h("ul", { class: "files" }, group.files.map((file, index) => h("li", {},
-      h("label", { class: "grow path" }, boxes[index], " ", markedPath(file, comparison)),
+      h("label", { class: "grow path" }, boxes[index], " ", markedPath(file, comparison), " ", fileStationLink(file.path)),
       file.isNew && h("span", { class: "badge new" }, "New copy"),
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));

@@ -1,5 +1,6 @@
 import { cleanUp } from "./cleanup.js";
 import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
+import { fileStationLink } from "./dsm.js";
 import { api, formatCount, formatSize, h, run, thumbnailURL, toast } from "./ui.js";
 
 export const review = { title: "Photo review", render };
@@ -161,10 +162,10 @@ function render(main) {
           h("li", { class: copy === tile && "current" },
             h("label", { class: "grow path" },
               h("input", { type: "checkbox", checked: copy.isKept, onchange: () => { toggle(copy, false); show(copy); dialog.focus(); } }), " ",
-              markedPath(copy.file, group.comparison)),
+              markedPath(copy.file, group.comparison), " ", fileStationLink(copy.file.path)),
             h("span", { class: `part ${group.comparison.date[0]}` }, new Date(copy.file.modified).toLocaleDateString())))));
       } else {
-        caption.textContent = `${tile.file.path} (${formatSize(tile.file.size)})`;
+        caption.replaceChildren(`${tile.file.path} (${formatSize(tile.file.size)}) `, fileStationLink(tile.file.path));
       }
       state.hidden = Boolean(group);
       state.textContent = tile.isKept ? "✓ Keep" : "Remove";

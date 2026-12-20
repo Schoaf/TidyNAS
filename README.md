@@ -17,6 +17,7 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 - **Disk space:** see which folders and files take up the most space, step into them, and move what you don't need to the quarantine
 - **Photo review:** go through thumbnails of duplicates or of a whole folder and mark only what you want to keep. Photos that were not on the screen are left alone, and so are photos without a preview when you review a whole folder
 - **Probably clutter:** a review of screenshots, photographed notes and receipts, and blurred or dark photos. Simple rules find them on the NAS, so some are missed and some are wrong. Nothing is selected for removal in advance
+- **File Station:** the link icon next to a path opens its folder in File Station
 - **Quarantine:** removed files can be restored until you delete them permanently. Right before a duplicate is removed, TidyNAS reads it and the copy that stays once more
 - **Quick rescans:** only new and changed files are read again
 - **Low priority:** a scan gives way to everything else on the NAS

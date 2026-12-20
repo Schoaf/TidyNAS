@@ -2,6 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { compareFiles, comparisonBadges, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
+import { fileStationLink } from "./dsm.js";
 import { formatCount, formatSize, h, run, thumbnailURL } from "./ui.js";
 
 const maxPreviews = 10;
@@ -97,7 +98,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       h("details", {}, h("summary", { class: "muted" }, "Choose files"),
         h("p", { class: "muted" }, "If a name is already taken there, the moved file gets a number."),
         h("ul", { class: "files" }, moves.map(({ box, file }) => h("li", {},
-          h("label", { class: "row grow path" }, box, picture(file, "tiny"), h("span", { class: "grow" }, file.path)),
+          h("label", { class: "row grow path" }, box, picture(file, "tiny"), h("span", { class: "grow" }, file.path, " ", fileStationLink(file.path))),
           h("span", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleDateString()}`))))));
   };
 
@@ -112,7 +113,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       h("span", { class: "muted" }, `${formatSize(reclaimable)} extra`),
       h("button", { class: "quiet", onclick: () => showRuleDialog(paths, reload) }, "Keep by folder…"), clean),
     h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
-      h("label", { class: "grow path" }, keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison)),
+      h("label", { class: "grow path" }, keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`)),
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
       notes[index],
       h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),
@@ -163,7 +164,7 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes) {
     list.append(...items.map(({ group, index, comparison: own }) => h("li", {},
       h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
         h("span", { class: "grow" }, group.files.map((file) => h("span", { class: "copy" },
-          markedPath(file, own, true), " ",
+          markedPath(file, own, true), " ", fileStationLink(file.path), " ",
           h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
           file.isNew && h("span", { class: "badge new" }, "New copy"))))),
       h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));

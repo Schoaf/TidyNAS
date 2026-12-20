@@ -1,5 +1,6 @@
 // Files that resemble each other without being identical. Nothing is selected for removal in advance.
 import { cleanUp } from "./cleanup.js";
+import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
 import { api, formatCount, formatSize, h, run, thumbnailURL, toast } from "./ui.js";
 
@@ -167,7 +168,7 @@ function groupPanel(group, reload) {
   const cards = files.map((file, index) => h("div", { class: "similar-file" },
     hasPictures && pictureButton(file, () => showPictures(files, index, boxes, table, update)),
     h("label", { class: "path" }, boxes[index], " ", h("strong", {}, nameOf(file))),
-    h("div", { class: "muted path" }, folderOf(file)),
+    h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
     index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
     file.copies > 0 && h("span", { class: "badge new", title: "Identical files are listed under Duplicates." }, `+ ${formatCount(file.copies, "identical copy", "identical copies")}`),
     factList(table, index)));
@@ -209,7 +210,7 @@ function showPictures(files, index, boxes, table, onChange) {
     index = (next + files.length) % files.length;
     image.src = thumbnailURL(files[index], "large");
     const keep = h("input", { type: "checkbox", checked: boxes[index].checked, onchange: () => { boxes[index].checked = keep.checked; onChange(); dialog.focus(); } });
-    caption.replaceChildren(h("label", {}, keep, ` Keep ${index + 1} of ${files.length}: `, h("strong", {}, files[index].path)), factList(table, index));
+    caption.replaceChildren(h("label", {}, keep, ` Keep ${index + 1} of ${files.length}: `, h("strong", {}, files[index].path), " ", fileStationLink(files[index].path)), factList(table, index));
   };
   const dialog = h("dialog", {
     class: "preview", tabindex: -1, onclose: () => dialog.remove(),

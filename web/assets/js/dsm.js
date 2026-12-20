@@ -1,6 +1,6 @@
 // Calls to DSM itself, with the session of the administrator who uses this page.
 // They are the same ones that Control Panel and Package Center make. Synology does not document them.
-import { synoToken } from "./ui.js";
+import { h, synoToken, toast } from "./ui.js";
 
 async function callDSM(parameters) {
   let answer;
@@ -58,6 +58,32 @@ export function compareVersions(first, second) {
     if (difference) return difference;
   }
   return 0;
+}
+
+/** A button that opens the folder of a file, or a folder itself when the path ends with “/”, in File Station. */
+export function fileStationLink(path) {
+  const folder = path.slice(0, path.lastIndexOf("/")).replace(/^\/volume[^/]*/, "") || "/";
+  const stay = (event) => event.stopPropagation(); // not a click or key of the photo or checkbox around it
+  return h("button", {
+    type: "button", class: "quiet icon", title: `Open ${folder} in File Station`, "aria-label": `Open ${folder} in File Station`,
+    onkeydown: stay,
+    onclick: (event) => {
+      event.preventDefault();
+      stay(event);
+      if (!openFileStation(folder)) toast("File Station can only be opened in the DSM desktop.", { isError: true });
+    },
+  }, "🔗");
+}
+
+/** Open File Station at a folder, given without the volume, such as /photo/2024. */
+function openFileStation(folder) {
+  try {
+    // DSM knows both names, depending on the version and on how the app is launched.
+    window.parent.SYNO.SDS.AppLaunch("SYNO.SDS.App.FileStation3.Instance", { openfile: folder, folder_path: folder });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Open Package Center next to this window. Returns false outside the DSM desktop. */

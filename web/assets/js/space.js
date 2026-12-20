@@ -1,5 +1,6 @@
 // What takes up the space, by folder or as a list of the largest files.
 import { cleanUp } from "./cleanup.js";
+import { fileStationLink } from "./dsm.js";
 import { types } from "./duplicates.js";
 import { api, formatCount, formatSize, h, run } from "./ui.js";
 
@@ -34,14 +35,14 @@ function render(main) {
   };
 
   const folderRow = (item) => h("li", {},
-    h("span", { class: "path" }, "📁 ", h("button", { class: "link", onclick: () => open(item.path) }, nameOf(item.path)), " ",
+    h("span", { class: "path" }, "📁 ", h("button", { class: "link", onclick: () => open(item.path) }, nameOf(item.path)), " ", fileStationLink(`${item.path}/`), " ",
       h("span", { class: "muted" }, formatCount(item.files, "file"))),
     h("meter", { max: largest, value: item.size, "aria-hidden": "true" }),
     h("span", { class: "size" }, formatSize(item.size)),
     folder ? removeButton(`“${nameOf(item.path)}” with ${formatCount(item.files, "file")} (${formatSize(item.size)})`, { folders: [item] }) : h("span"));
 
   const fileRow = (file, hasPath) => h("li", {},
-    h("span", { class: "path" }, nameOf(file.path), " ",
+    h("span", { class: "path" }, nameOf(file.path), " ", fileStationLink(file.path), " ",
       file.copies > 0 && h("span", { class: "badge", title: "Identical files" }, `+ ${formatCount(file.copies, "copy", "copies")}`), " ",
       h("span", { class: "muted" }, new Date(file.modified).toLocaleDateString()),
       hasPath && h("div", { class: "muted" }, file.path.slice(0, file.path.lastIndexOf("/") + 1))),
