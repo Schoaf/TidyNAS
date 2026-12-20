@@ -3,7 +3,6 @@
 
 DAEMON="${SYNOPKG_PKGDEST:-/var/packages/TidyNAS/target}/bin/tidynas"
 VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/TidyNAS/var}"
-PORT="${SYNOPKG_PKGPORT:-28095}"
 PID_FILE="$VAR_DIR/tidynas.pid"
 LOG_FILE="$VAR_DIR/tidynas.log"
 
@@ -16,7 +15,7 @@ is_running() {
 start() {
     is_running && return 0
     # Go only treats this as a target, but it keeps the memory use low on small models.
-    GOMEMLIMIT=300MiB "$DAEMON" -addr ":$PORT" -data "$VAR_DIR" > "$LOG_FILE" 2>&1 < /dev/null &
+    GOMEMLIMIT=300MiB "$DAEMON" -socket "$VAR_DIR/tidynas.sock" -data "$VAR_DIR" > "$LOG_FILE" 2>&1 < /dev/null &
     echo $! > "$PID_FILE"
     sleep 1
     is_running

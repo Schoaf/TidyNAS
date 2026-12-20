@@ -70,7 +70,6 @@ func (t *thumbnailer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
-	w.Header().Set("Cache-Control", "private, max-age=86400, immutable")
 	_, _ = w.Write(data)
 }
 

@@ -9,7 +9,7 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 - **Exact duplicates** of any file type, sorted by the space they take up
 - **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
 - **Suggested file to keep**, with the reason
-- **Photo review:** go through thumbnails of duplicates or of a whole folder and mark only what you want to keep. Photos that were not on the screen, or have no preview, are left alone
+- **Photo review:** go through thumbnails of duplicates or of a whole folder and mark only what you want to keep. Photos that were not on the screen are left alone, and so are photos without a preview when you review a whole folder
 - **Quarantine:** removed files can be restored until you delete them permanently. Right before a duplicate is removed, TidyNAS reads it and the copy that stays once more
 - **Quick rescans:** only new and changed files are read again
 - **Low priority:** a scan gives way to everything else on the NAS
@@ -35,7 +35,7 @@ To install by hand instead, download the `.spk` for your CPU from the [releases]
 
 ## Set up
 
-1. Open **TidyNAS** from the main menu and sign in with a DSM account from the administrators group. Accounts from a domain or LDAP directory are not supported yet.
+1. Open **TidyNAS** from the main menu of DSM. Only members of the administrators group can use it. Accounts from a domain or LDAP directory are not supported yet.
 2. Give TidyNAS access to your folders in **Control Panel > Shared Folder > Edit > Permissions > System internal user**. *Read only* is enough to find files, *Read/Write* is needed to clean up.
 3. In TidyNAS, choose the folders to scan under **Folders**, then start the scan.
 
@@ -49,9 +49,9 @@ Restore or delete them before you uninstall TidyNAS. Afterwards, only an adminis
 
 Previews of HEIC and raw photos come from the thumbnails that DSM creates, for example for Synology Photos.
 
-## Network
+## Security
 
-TidyNAS uses port 28095 over HTTP, like DSM does by default on port 5000. Your password is therefore sent unencrypted on your network. For HTTPS, add a rule in **Control Panel > Login Portal > Advanced > Reverse Proxy** that points to `http://localhost:28095`. Don't make port 28095 reachable from the internet.
+TidyNAS runs in a window of DSM and uses your DSM session, so there is no second login. It opens no port of its own: every request goes through DSM, with the same encryption as the rest of DSM.
 
 ## Build
 

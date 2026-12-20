@@ -4,12 +4,14 @@
 import argparse
 import io
 import os
+import re
 import subprocess
 import tarfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parent.parent
 SPK = ROOT / "spk"
+WEB = ROOT / "web"
 DIST = ROOT / "dist"
 # Synology family -> GOARCH and the platforms that DSM reports for it
 ARCHITECTURES = {
@@ -43,13 +45,34 @@ def build_binary(goarch, version):
     return data
 
 
-def build_payload(binary):
+def ui_files(version):
+    """All files of the page. The assets are in a folder per version, so browsers never mix versions."""
+    files = {}
+    for root in (SPK / "ui", WEB):
+        for path in root.rglob("*"):
+            if path.is_file() and path.name != ".DS_Store":
+                files[path.relative_to(root).as_posix()] = path.read_bytes()
+    assets = f"assets-{version}/"
+    files["index.html"] = files["index.html"].replace(b'"assets/', f'"{assets}'.encode())
+    return {re.sub("^assets/", assets, name): data for name, data in files.items()}
+
+
+def add_folders(tar, names):
+    # The web server of DSM has to get into all of them.
+    for folder in sorted({str(parent) for name in names for parent in PurePosixPath(name).parents} - {"."}):
+        entry = tarfile.TarInfo(folder)
+        entry.type = tarfile.DIRTYPE
+        entry.mode = 0o755
+        tar.addfile(entry)
+
+
+def build_payload(binary, version):
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode="w:gz", format=tarfile.GNU_FORMAT) as tar:
-        add(tar, "bin/tidynas", binary, 0o755)
-        for path in sorted((SPK / "ui").rglob("*")):
-            if path.is_file():
-                add(tar, str(path.relative_to(SPK)), path.read_bytes())
+        files = {"bin/tidynas": binary, **{f"ui/{name}": data for name, data in ui_files(version).items()}}
+        add_folders(tar, files)
+        for name, data in sorted(files.items()):
+            add(tar, name, data, 0o755 if name in ("bin/tidynas", "ui/api.cgi") else 0o644)
     return buffer.getvalue()
 
 
@@ -64,17 +87,14 @@ def build_info(platforms, version):
         "maintainer": "Schoaf",
         "maintainer_url": "https://github.com/Schoaf/TidyNAS",
         "dsmuidir": "ui",
-        "dsmappname": "com.github.schoaf.tidynas",
-        "adminprotocol": "http",
-        "adminport": "28095",
-        "adminurl": "/",
+        "dsmappname": "SYNO.SDS.TidyNAS.Application",
     }
     return "".join(f'{key}="{value}"\n' for key, value in fields.items()).encode()
 
 
 def build_package(arch, goarch, platforms, version):
     target = DIST / f"TidyNAS-{version}-{arch}.spk"
-    payload = build_payload(build_binary(goarch, version))
+    payload = build_payload(build_binary(goarch, version), version)
     with tarfile.open(target, "w", format=tarfile.GNU_FORMAT) as tar:
         add(tar, "INFO", build_info(platforms, version))
         add(tar, "package.tgz", payload)

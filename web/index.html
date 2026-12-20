@@ -3,18 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'self'">
 <title>TidyNAS</title>
-<link rel="icon" href="icon.png">
-<link rel="stylesheet" href="style.css">
-<script type="module" src="js/app.js"></script>
+<link rel="icon" href="images/icon_64.png">
+<link rel="stylesheet" href="assets/style.css">
+<script type="module" src="assets/js/app.js"></script>
 </head>
 <body>
-<header hidden>
-  <strong>TidyNAS</strong>
-  <nav></nav>
-  <span id="user"></span>
-  <button id="logout" class="quiet">Sign out</button>
-</header>
+<header hidden><nav></nav></header>
 <main></main>
 <div id="toasts" role="status"></div>
 </body>

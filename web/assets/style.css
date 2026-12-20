@@ -8,6 +8,8 @@
   --danger: light-dark(#b3261e, #f2998f);
   --new: light-dark(#fff3d6, #4a3a12);
 }
+.in-dsm { color-scheme: light; --accent: #0571d6; }
+.in-dsm body { font-size: 14px; background: #fff; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: light-dark(#f4f6f6, #141919); }
@@ -19,7 +21,7 @@ nav a[aria-current] { background: var(--accent); color: var(--on-accent); }
 main { max-width: 75rem; margin: 0 auto; padding: 1rem; }
 h1 { font-size: 1.4rem; margin: .5rem 0; }
 h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; }
-.muted, #user { color: var(--muted); }
+.muted { color: var(--muted); }
 .error { color: var(--danger); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; margin: .75rem 0; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
@@ -35,8 +37,7 @@ button.quiet { border-color: transparent; background: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--line); }
-form.login { max-width: 22rem; margin: 10vh auto; display: grid; gap: .75rem; }
-form.login label { display: grid; gap: .2rem; }
+.problem { max-width: 26rem; margin: 10vh auto; }
 #toasts { position: fixed; right: 1rem; bottom: 1rem; display: grid; gap: .5rem; z-index: 20; }
 .toast { background: var(--panel); border: 1px solid var(--line); border-radius: .5rem; padding: .6rem 1rem;
   box-shadow: 0 4px 16px #0003; max-width: 28rem; }

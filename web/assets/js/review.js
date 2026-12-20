@@ -1,12 +1,12 @@
 import { cleanUp } from "./cleanup.js";
-import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
+import { api, apiURL, formatCount, formatSize, h, run, toast } from "./ui.js";
 
 export const review = { title: "Photo review", render };
 
 const groupsPerPage = 20;
 const photosPerPage = 60;
 
-const thumbnailURL = (file, size) => `api/thumbnail?${new URLSearchParams({ path: file.path, version: file.version, size })}`;
+const thumbnailURL = (file, size) => apiURL("thumbnail", { path: file.path, version: file.version, size });
 const nameOf = (file) => file.path.split("/").pop();
 
 function render(main) {

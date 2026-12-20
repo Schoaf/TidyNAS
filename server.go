@@ -1,18 +1,13 @@
 package main
 
 import (
-	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"net/http"
 	"sync"
 )
-
-//go:embed web
-var webFiles embed.FS
 
 type app struct {
 	auth    *auth
@@ -27,12 +22,12 @@ type app struct {
 	starting sync.Mutex
 }
 
-func newApp(checker loginChecker, volumes, dataFolder string) (*app, error) {
+func newApp(volumes, dataFolder string) (*app, error) {
 	store, err := openStore(dataFolder)
 	if err != nil {
 		return nil, err
 	}
-	a := &app{auth: newAuth(checker), volumes: volumes, store: store, groups: &groupIndex{store: store}}
+	a := &app{auth: newAuth(), volumes: volumes, store: store, groups: &groupIndex{store: store}}
 	a.scanner, err = newScanner(store, a.groups.invalidate)
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
@@ -63,15 +58,8 @@ func (e userError) Error() string { return e.message }
 func badRequest(message string) error { return userError{http.StatusBadRequest, message} }
 
 func (a *app) handler() http.Handler {
-	static, err := fs.Sub(webFiles, "web")
-	if err != nil {
-		panic(err)
-	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServerFS(static))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { fmt.Fprintln(w, "ok") })
-	mux.HandleFunc("POST /api/login", a.auth.handleLogin)
-	mux.HandleFunc("POST /api/logout", a.auth.handleLogout)
 
 	private := func(pattern string, handle func(*http.Request) (any, error)) {
 		mux.Handle(pattern, a.auth.require(jsonHandler(handle)))
@@ -99,19 +87,7 @@ func (a *app) handler() http.Handler {
 	private("POST /api/rules", a.addRule)
 	private("DELETE /api/rules/{id}", a.removeRule)
 
-	// The session cookie is also sent by pages on other ports of the NAS, so refuse their requests.
-	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
-}
-
-func securityHeaders(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := w.Header()
-		header.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		header.Set("X-Content-Type-Options", "nosniff")
-		header.Set("Referrer-Policy", "no-referrer")
-		header.Set("Cache-Control", "no-cache")
-		next.ServeHTTP(w, r)
-	})
+	return mux
 }
 
 func jsonHandler(handle func(*http.Request) (any, error)) http.HandlerFunc {
@@ -136,7 +112,6 @@ func writeError(w http.ResponseWriter, err error) {
 
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
 		log.Printf("write response: %v", err)
@@ -144,7 +119,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 }
 
 func readJSON(r *http.Request, target any) error {
-	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4<<20)).Decode(target); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(nil, r.Body, maxRequestBody)).Decode(target); err != nil {
 		return badRequest("The request could not be read.")
 	}
 	return nil

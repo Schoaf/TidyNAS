@@ -6,7 +6,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -18,7 +20,15 @@ import (
 var version = "dev"
 
 func main() {
-	addr := flag.String("addr", ":28095", "address to listen on")
+	// "tidynas cgi <socket>" answers a single request from the page in DSM.
+	if len(os.Args) == 3 && os.Args[1] == "cgi" {
+		if err := newBridge(os.Args[2]).serve(parseEnvironment(os.Environ()), os.Stdin, os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	socket := flag.String("socket", "tidynas.sock", "socket for the requests from DSM")
 	volumes := flag.String("volumes", "/volume[0-9]*", "pattern of the volumes that hold the shared folders")
 	data := flag.String("data", ".", "folder for the database")
 	showVersion := flag.Bool("version", false, "print the version and exit")
@@ -28,17 +38,21 @@ func main() {
 		return
 	}
 
-	app, err := newApp(newDSM("/etc/synoinfo.conf", "/etc/group"), *volumes, *data)
+	listener, err := listen(*socket)
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := &http.Server{Addr: *addr, Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second}
+	app, err := newApp(*volumes, *data)
+	if err != nil {
+		log.Fatal(err)
+	}
+	server := &http.Server{Handler: app.handler(), ReadHeaderTimeout: 10 * time.Second}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	failed := make(chan error, 1)
-	go func() { failed <- server.ListenAndServe() }()
-	log.Printf("TidyNAS %s listening on %s", version, *addr)
+	go func() { failed <- server.Serve(listener) }()
+	log.Printf("TidyNAS %s is running", version)
 
 	select {
 	case err := <-failed:
@@ -54,4 +68,15 @@ func main() {
 	if err := app.close(); err != nil {
 		log.Printf("close: %v", err)
 	}
+}
+
+// listen opens a socket that only the user of the package can use.
+func listen(socket string) (net.Listener, error) {
+	// A crash leaves the old one behind.
+	if err := os.Remove(socket); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	old := syscall.Umask(0o077)
+	defer syscall.Umask(old)
+	return net.Listen("unix", socket)
 }

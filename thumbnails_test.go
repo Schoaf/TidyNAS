@@ -59,10 +59,9 @@ func TestThumbnailHandler(t *testing.T) {
 	nas.write("photo/@eaDir/b.heic/SYNOPHOTO_THUMB_M.jpg", "made by DSM")
 	nas.scan()
 	handler := nas.handler()
-	cookies := login(t, handler)
 	get := func(ref fileRef) int {
 		query := url.Values{"path": {ref.Path}, "version": {ref.Version}, "size": {"small"}}
-		return send(t, handler, "GET", "/api/thumbnail?"+query.Encode(), "", cookies).Code
+		return send(t, handler, "GET", "/api/thumbnail?"+query.Encode(), "").Code
 	}
 	for range 2 { // the second one comes from the cache
 		if code := get(nas.ref("photo/a.jpg")); code != 200 {

@@ -1,29 +1,22 @@
 package main
 
 import (
-	"context"
-	"crypto/rand"
-	"errors"
 	"net/http"
+	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
 
+// Only api.cgi can reach the socket. It sets these headers itself and passes none on from the browser.
 const (
-	sessionCookie   = "tidynas_session"
-	sessionLifetime = 12 * time.Hour
-	// DSM blocks an address after 10 failed logins within 5 minutes by default, and all
-	// logins from here come from the NAS itself. So stop earlier than DSM would.
-	maxFailedLogins   = 5
-	failedLoginWindow = 5 * time.Minute
+	sessionHeader = "X-TidyNAS-Session" // stands for the DSM session of the browser
+	userHeader    = "X-TidyNAS-User"    // set once DSM has confirmed the administrator
 )
 
-var errOTPRequired = errors.New("one-time code required")
-
-// loginChecker verifies the credentials of an administrator.
-type loginChecker interface {
-	checkAdmin(ctx context.Context, account, password, otp string) error
-}
+// Asking DSM takes a moment, and a page of thumbnails makes many requests.
+const sessionLifetime = 2 * time.Minute
 
 type session struct {
 	user    string
@@ -31,100 +24,26 @@ type session struct {
 }
 
 type auth struct {
-	checker loginChecker
-
-	loginMutex sync.Mutex // one login at a time, so the limit can't be raced
-	failures   []time.Time
-
 	mutex    sync.Mutex
 	sessions map[string]session
 }
 
-func newAuth(checker loginChecker) *auth {
-	return &auth{checker: checker, sessions: map[string]session{}}
-}
+func newAuth() *auth { return &auth{sessions: map[string]session{}} }
 
-func (a *auth) handleLogin(w http.ResponseWriter, r *http.Request) {
-	var input struct{ Account, Password, OTP string }
-	if err := readJSON(r, &input); err != nil {
-		writeError(w, err)
-		return
-	}
-	if input.Account == "" || input.Password == "" {
-		writeError(w, badRequest("Enter your user name and password."))
-		return
-	}
-	err := a.login(r.Context(), input.Account, input.Password, input.OTP)
-	if errors.Is(err, errOTPRequired) {
-		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "Enter the code from your authenticator app.", "isOtpRequired": true})
-		return
-	}
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	token := rand.Text()
-	a.mutex.Lock()
-	for key, value := range a.sessions {
-		if time.Now().After(value.expires) {
-			delete(a.sessions, key)
-		}
-	}
-	a.sessions[token] = session{input.Account, time.Now().Add(sessionLifetime)}
-	a.mutex.Unlock()
-	setSessionCookie(w, r, token, int(sessionLifetime.Seconds()))
-	writeJSON(w, http.StatusOK, map[string]string{"user": input.Account, "version": version})
-}
-
-func (a *auth) login(ctx context.Context, account, password, otp string) error {
-	a.loginMutex.Lock()
-	defer a.loginMutex.Unlock()
-	recent := a.failures[:0]
-	for _, failure := range a.failures {
-		if time.Since(failure) < failedLoginWindow {
-			recent = append(recent, failure)
-		}
-	}
-	a.failures = recent
-	if len(a.failures) >= maxFailedLogins {
-		return userError{http.StatusTooManyRequests, "Too many failed logins. Try again in 5 minutes."}
-	}
-	err := a.checker.checkAdmin(ctx, account, password, otp)
-	var forUser userError
-	if errors.As(err, &forUser) && forUser.status == http.StatusUnauthorized {
-		a.failures = append(a.failures, time.Now())
-	}
-	return err
-}
-
-func (a *auth) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(sessionCookie); err == nil {
-		a.mutex.Lock()
-		delete(a.sessions, cookie.Value)
-		a.mutex.Unlock()
-	}
-	setSessionCookie(w, r, "", -1)
-	writeJSON(w, http.StatusOK, nil)
-}
-
-func setSessionCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
-	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: value, MaxAge: maxAge, Path: "/",
-		HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
-	})
-}
-
-// user returns the signed-in user of a request, or "".
+// user returns the confirmed administrator of a request, or "".
 func (a *auth) user(r *http.Request) string {
-	cookie, err := r.Cookie(sessionCookie)
-	if err != nil {
-		return ""
-	}
+	key, user := r.Header.Get(sessionHeader), r.Header.Get(userHeader)
 	a.mutex.Lock()
 	defer a.mutex.Unlock()
-	found, isKnown := a.sessions[cookie.Value]
+	if user != "" && key != "" {
+		for other, found := range a.sessions {
+			if time.Now().After(found.expires) {
+				delete(a.sessions, other)
+			}
+		}
+		a.sessions[key] = session{user, time.Now().Add(sessionLifetime)}
+	}
+	found, isKnown := a.sessions[key]
 	if !isKnown || time.Now().After(found.expires) {
 		return ""
 	}
@@ -134,9 +53,29 @@ func (a *auth) user(r *http.Request) string {
 func (a *auth) require(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if a.user(r) == "" {
-			writeError(w, userError{http.StatusUnauthorized, "Please sign in."})
+			writeError(w, userError{http.StatusUnauthorized, "Please sign in to DSM."})
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isGroupMember reads /etc/group. DSM ignores the case of user names.
+func isGroupMember(groupFile, group, account string) (bool, error) {
+	if account == "" {
+		return false, nil
+	}
+	data, err := os.ReadFile(groupFile)
+	if err != nil {
+		return false, err
+	}
+	for line := range strings.Lines(string(data)) {
+		fields := strings.Split(strings.TrimSpace(line), ":")
+		if len(fields) == 4 && fields[0] == group {
+			return slices.ContainsFunc(strings.Split(fields[3], ","), func(member string) bool {
+				return strings.EqualFold(member, account)
+			}), nil
+		}
+	}
+	return false, nil
 }

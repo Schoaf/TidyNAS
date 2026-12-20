@@ -21,21 +21,34 @@ export class ApiError extends Error {
   }
 }
 
+// DSM only knows api.cgi, so the route and the method are parameters.
+export const apiURL = (route, parameters) => `api.cgi?${new URLSearchParams({ route, ...parameters })}`;
+
 export async function api(method, path, body) {
-  let response;
+  const [route, query] = path.split("?");
+  let answer;
   try {
-    response = await fetch(`api/${path}`, {
-      method,
-      headers: body === undefined ? {} : { "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body),
+    const response = await fetch(apiURL(route, { method, ...Object.fromEntries(new URLSearchParams(query)) }), {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-TidyNAS": "1", "X-SYNO-TOKEN": synoToken() },
+      body: body === undefined ? "" : JSON.stringify(body),
     });
+    answer = await response.json();
   } catch {
-    throw new ApiError(0, { error: "TidyNAS can't be reached. Is the package running?" });
+    throw new ApiError(0, { error: "The NAS can't be reached." });
   }
-  const data = await response.json().catch(() => null);
-  if (response.status === 401 && path !== "login") window.dispatchEvent(new Event("signed-out"));
-  if (!response.ok) throw new ApiError(response.status, data);
-  return data;
+  if (answer.status === 401) window.dispatchEvent(new Event("signed-out"));
+  if (answer.status !== 200) throw new ApiError(answer.status, answer.data);
+  return answer.data;
+}
+
+// The DSM desktop around this page knows the token of the session.
+function synoToken() {
+  try {
+    return window.parent.SYNO.SDS.Session.SynoToken ?? "";
+  } catch {
+    return "";
+  }
 }
 
 export function toast(message, { isError = false, action, onAction } = {}) {

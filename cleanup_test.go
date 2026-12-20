@@ -226,9 +226,8 @@ func TestDeleteForever(t *testing.T) {
 	nas.write("photo/b.jpg", "same")
 	nas.scan()
 	handler := nas.handler()
-	cookies := login(t, handler)
 	body, _ := json.Marshal(cleanupRequest{Groups: []groupCleanup{{Hash: nas.hashOf("photo/a.jpg"), Remove: []string{nas.path("photo/b.jpg")}}}})
-	response := send(t, handler, "POST", "/api/cleanup", string(body), cookies)
+	response := send(t, handler, "POST", "/api/cleanup", string(body))
 	expectStatus(t, response, 200)
 	var started struct{ Batch string }
 	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil {
@@ -236,10 +235,10 @@ func TestDeleteForever(t *testing.T) {
 	}
 	nas.expectResult(started.Batch, 1, 0)
 
-	expectStatus(t, send(t, handler, "POST", "/api/quarantine/delete", `{}`, cookies), 400)
-	expectStatus(t, send(t, handler, "POST", "/api/quarantine/restore", `{}`, cookies), 400)
+	expectStatus(t, send(t, handler, "POST", "/api/quarantine/delete", `{}`), 400)
+	expectStatus(t, send(t, handler, "POST", "/api/quarantine/restore", `{}`), 400)
 	nas.expectResult(nas.cleaner.deleteForever(quarantineFilter{Batch: "other"}), 0, 0)
-	response = send(t, handler, "POST", "/api/quarantine/delete", `{"batch":"`+started.Batch+`"}`, cookies)
+	response = send(t, handler, "POST", "/api/quarantine/delete", `{"batch":"`+started.Batch+`"}`)
 	expectStatus(t, response, 200)
 	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil {
 		t.Fatal(err)
@@ -270,9 +269,8 @@ func TestRecoverAfterCrash(t *testing.T) {
 func TestNoCleanupWhileScanning(t *testing.T) {
 	nas := newTestNAS(t)
 	handler := nas.handler()
-	cookies := login(t, handler)
 	nas.scanner.update(func(state *scanState) { state.IsRunning = true })
-	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`, cookies), 400)
+	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`), 400)
 	nas.scanner.update(func(state *scanState) { state.IsRunning = false })
-	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`, cookies), 200)
+	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`), 200)
 }

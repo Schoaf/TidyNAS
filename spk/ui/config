@@ -1,14 +1,20 @@
 {
-  ".url": {
-    "com.github.schoaf.tidynas": {
-      "type": "url",
+  "TidyNAS.js": {
+    "SYNO.SDS.TidyNAS.Application": {
+      "type": "app",
       "title": "TidyNAS",
       "desc": "Find duplicates and large files",
+      "appWindow": "SYNO.SDS.TidyNAS.MainWindow",
       "icon": "images/icon_{0}.png",
-      "protocol": "http",
-      "port": "28095",
-      "url": "/",
-      "allUsers": false
+      "allowMultiInstance": false,
+      "allowStandalone": true,
+      "allUsers": false,
+      "depend": ["SYNO.SDS.TidyNAS.MainWindow"]
+    },
+    "SYNO.SDS.TidyNAS.MainWindow": {
+      "type": "lib",
+      "title": "TidyNAS",
+      "icon": "images/icon_{0}.png"
     }
   }
 }

@@ -13,13 +13,12 @@ func TestKeptGroupReturnsOnlyWithNewCopy(t *testing.T) {
 	nas.write("backup/a.jpg", "same")
 	nas.scan()
 	handler := nas.handler()
-	cookies := login(t, handler)
 	groups, err := nas.groups.all()
 	if err != nil {
 		t.Fatal(err)
 	}
 	path := "/api/groups/" + groups[0].Hash + "/keep"
-	expectStatus(t, send(t, handler, "PUT", path, "", cookies), 200)
+	expectStatus(t, send(t, handler, "PUT", path, ""), 200)
 	nas.expectGroups()
 
 	if err := os.Rename(nas.path("photo/a.jpg"), nas.path("photo/renamed.jpg")); err != nil {
@@ -46,9 +45,9 @@ func TestKeptGroupReturnsOnlyWithNewCopy(t *testing.T) {
 	}
 	nas.scan()
 	nas.expectGroups()
-	expectStatus(t, send(t, handler, "DELETE", path, "", cookies), 200)
+	expectStatus(t, send(t, handler, "DELETE", path, ""), 200)
 	nas.expectGroups("photo/renamed.jpg backup/a.jpg")
-	expectStatus(t, send(t, handler, "PUT", "/api/groups/unknown/keep", "", cookies), 404)
+	expectStatus(t, send(t, handler, "PUT", "/api/groups/unknown/keep", ""), 404)
 }
 
 func TestFolderRules(t *testing.T) {
@@ -81,16 +80,15 @@ func TestRuleHandlers(t *testing.T) {
 	nas.write("backup/a.jpg", "same")
 	nas.scan()
 	handler := nas.handler()
-	cookies := login(t, handler)
-	expectStatus(t, send(t, handler, "POST", "/api/rules", `{"first":"photo","second":""}`, cookies), 400)
+	expectStatus(t, send(t, handler, "POST", "/api/rules", `{"first":"photo","second":""}`), 400)
 	body := fmt.Sprintf(`{"first":%q,"second":%q}`, nas.path("photo")+"/", nas.path("backup"))
-	expectStatus(t, send(t, handler, "POST", "/api/rules", body, cookies), 200)
+	expectStatus(t, send(t, handler, "POST", "/api/rules", body), 200)
 	nas.expectGroups()
 	rules, err := nas.store.folderRules()
 	if err != nil || len(rules) != 1 {
 		t.Fatalf("rules = %v, %v", rules, err)
 	}
-	expectStatus(t, send(t, handler, "GET", "/api/decisions", "", cookies), 200)
-	expectStatus(t, send(t, handler, "DELETE", fmt.Sprintf("/api/rules/%d", rules[0].ID), "", cookies), 200)
+	expectStatus(t, send(t, handler, "GET", "/api/decisions", ""), 200)
+	expectStatus(t, send(t, handler, "DELETE", fmt.Sprintf("/api/rules/%d", rules[0].ID), ""), 200)
 	nas.expectGroups("photo/a.jpg backup/a.jpg")
 }

@@ -12,7 +12,7 @@ import (
 
 func newTestApp(t *testing.T, root string) *app {
 	t.Helper()
-	a, err := newApp(fakeChecker{}, filepath.Join(root, "volume[0-9]*"), t.TempDir())
+	a, err := newApp(filepath.Join(root, "volume[0-9]*"), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,15 +182,14 @@ func TestSaveFolders(t *testing.T) {
 	nas := newTestNAS(t)
 	nas.write("photo/a.jpg", "same")
 	handler := nas.handler()
-	cookies := login(t, handler)
-	expectStatus(t, send(t, handler, "PUT", "/api/folders", `["/etc"]`, cookies), 400)
+	expectStatus(t, send(t, handler, "PUT", "/api/folders", `["/etc"]`), 400)
 	folders, _ := json.Marshal([]string{nas.path("photo")})
-	expectStatus(t, send(t, handler, "PUT", "/api/folders", string(folders), cookies), 200)
-	response := send(t, handler, "GET", "/api/shares", "", cookies)
+	expectStatus(t, send(t, handler, "PUT", "/api/folders", string(folders)), 200)
+	response := send(t, handler, "GET", "/api/shares", "")
 	if !bytes.Contains(response.Body.Bytes(), []byte(`"isSelected":true`)) {
 		t.Errorf("folder is not selected: %s", response.Body)
 	}
-	expectStatus(t, send(t, handler, "POST", "/api/scan", "", cookies), 200)
+	expectStatus(t, send(t, handler, "POST", "/api/scan", ""), 200)
 	<-nas.scanner.done
-	expectStatus(t, send(t, handler, "GET", "/api/groups?type=photo", "", cookies), 200)
+	expectStatus(t, send(t, handler, "GET", "/api/groups?type=photo", ""), 200)
 }
