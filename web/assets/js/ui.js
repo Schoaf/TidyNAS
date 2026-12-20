@@ -58,6 +58,9 @@ export function toast(message, { isError = false, action, onAction } = {}) {
   if (action) {
     element.append(" ", h("button", { onclick: () => { element.remove(); onAction(); } }, action));
   }
+  if (isError) {
+    element.append(h("button", { class: "quiet close", "aria-label": "Close", title: "Close", onclick: () => element.remove() }, "×"));
+  }
   document.getElementById("toasts").append(element);
   setTimeout(() => element.remove(), action ? 15000 : 6000);
 }
