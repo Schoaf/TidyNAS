@@ -49,14 +49,15 @@ ul.files li { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .
 dialog.panel { color: inherit; width: min(40rem, 95vw); margin: auto; }
 dialog::backdrop { background: #0008; }
 dialog form { display: grid; gap: .75rem; }
-dialog label { display: grid; gap: .2rem; }
+dialog form label { display: grid; gap: .2rem; }
 dialog h2, dialog p { margin: 0; }
 summary { cursor: pointer; }
 .row.end { justify-content: flex-end; }
 .row.top { align-items: flex-start; }
 .photos { --size: 180px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size), 1fr)); gap: .5rem; }
 .photos.grouped { display: flex; flex-wrap: wrap; }
-.photo-group { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; padding: .5rem; }
+.photos.grouped .panel { margin: 0; padding: .5rem; }
+.photo-group { display: flex; flex-wrap: wrap; gap: .5rem; }
 .photo-group .photo { width: var(--size); }
 .photo { position: relative; cursor: pointer; border: 3px solid transparent; border-radius: .5rem; overflow: hidden;
   background: light-dark(#e3e8e8, #262e2e); user-select: none; }
@@ -80,3 +81,23 @@ dialog.preview { width: 96vw; height: 96vh; max-width: none; max-height: none; p
   background: var(--panel); color: inherit; }
 dialog.preview[open] { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: .5rem; }
 dialog.preview img { width: 100%; height: 100%; object-fit: contain; }
+.photo .caption.full { white-space: normal; overflow-wrap: anywhere; direction: ltr; }
+.photo .caption.full .date, .photo .caption.full .reason { display: block; width: fit-content; }
+.photo .caption .reason { color: var(--muted); }
+:root {
+  --same: light-dark(#17703a, #7fd6a0);
+  --similar: light-dark(#6b5200, #f2d377); --similar-back: light-dark(#ffefb8, #4a3d12);
+  --different: light-dark(#a3221b, #ffb3ab); --different-back: light-dark(#fde0dd, #54211d);
+  --same-back: light-dark(#dcf3e3, #173d26);
+}
+.part.same { color: var(--same); }
+.part.similar { color: var(--similar); background: var(--similar-back); border-radius: .2rem; }
+.part.different { color: var(--different); background: var(--different-back); border-radius: .2rem; }
+.badges { display: flex; flex-wrap: wrap; gap: .3rem; margin: .4rem 0; }
+.compare { font-size: .8rem; padding: 0 .5rem; border-radius: 1rem; white-space: nowrap; }
+.compare.same { color: var(--same); background: var(--same-back); }
+.compare.similar { color: var(--similar); background: var(--similar-back); }
+.compare.different { color: var(--different); background: var(--different-back); }
+li.current { font-weight: 600; }
+dialog.preview:focus { outline: none; }
+dialog.preview .files { max-height: 25vh; overflow: auto; }

@@ -85,7 +85,7 @@ func TestRemoveAndUndo(t *testing.T) {
 
 	nas.expectResult(nas.cleaner.restore(quarantineFilter{Batch: batch}, true), 1, 0)
 	nas.expectFiles(map[string]bool{"photo/sub/b.jpg": true, "photo/" + quarantineFolder: false})
-	nas.expectGroups("photo/a.jpg photo/sub/b.jpg")
+	nas.expectGroups("photo/sub/b.jpg photo/a.jpg")
 }
 
 func TestLastCopyIsProtected(t *testing.T) {

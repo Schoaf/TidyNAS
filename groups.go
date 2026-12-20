@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -93,32 +92,6 @@ func (g *groupIndex) all() ([]group, error) {
 	})
 	g.groups = groups
 	return groups, nil
-}
-
-var copyName = regexp.MustCompile(`(?i)(\(\d+\)|\bcopy\b|\bkopie\b)[^/]*$`)
-
-// sortByKeep puts the file to keep first and tells why it was chosen.
-func sortByKeep(files []groupFile) string {
-	isCopy := func(file groupFile) int {
-		if copyName.MatchString(filepath.Base(file.Path)) {
-			return 1
-		}
-		return 0
-	}
-	slices.SortFunc(files, func(a, b groupFile) int {
-		return cmp.Or(cmp.Compare(isCopy(a), isCopy(b)), a.Modified.Compare(b.Modified),
-			cmp.Compare(len(a.Path), len(b.Path)), cmp.Compare(a.Path, b.Path))
-	})
-	first, second := files[0], files[1]
-	switch {
-	case isCopy(first) != isCopy(second):
-		return "the others are named like copies"
-	case !first.Modified.Equal(second.Modified):
-		return "oldest file"
-	case len(first.Path) != len(second.Path):
-		return "shortest path"
-	}
-	return "first by name"
 }
 
 var fileTypes = map[string]string{}

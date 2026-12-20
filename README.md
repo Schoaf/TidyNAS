@@ -8,7 +8,8 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 
 - **Exact duplicates** of any file type, sorted by the space they take up
 - **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
-- **Suggested file to keep**, with the reason
+- **Comparison at a glance:** green, yellow and red show whether name, folder and date of the copies are the same, similar or different, and which part of the path differs
+- **Suggested file to keep**, with the reason. A copy that was sorted into a folder of its own beats one in a general, backup or upload folder
 - **Photo review:** go through thumbnails of duplicates or of a whole folder and mark only what you want to keep. Photos that were not on the screen are left alone, and so are photos without a preview when you review a whole folder
 - **Quarantine:** removed files can be restored until you delete them permanently. Right before a duplicate is removed, TidyNAS reads it and the copy that stays once more
 - **Quick rescans:** only new and changed files are read again

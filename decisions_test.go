@@ -29,7 +29,7 @@ func TestKeptGroupReturnsOnlyWithNewCopy(t *testing.T) {
 
 	nas.write("photo/third.jpg", "same")
 	nas.scan()
-	nas.expectGroups("photo/renamed.jpg backup/a.jpg photo/third.jpg")
+	nas.expectGroups("photo/renamed.jpg photo/third.jpg backup/a.jpg")
 	groups, err = nas.groups.all()
 	if err != nil {
 		t.Fatal(err)

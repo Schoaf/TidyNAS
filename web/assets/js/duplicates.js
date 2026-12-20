@@ -1,4 +1,5 @@
 import { cleanUp } from "./cleanup.js";
+import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { scanPanel } from "./scan.js";
 import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
@@ -82,6 +83,7 @@ function groupPanel(group, reload) {
     remove.textContent = `Remove ${count}`;
     remove.disabled = !count;
   };
+  const comparison = compareFiles(group.files);
   const panel = h("section", { class: "panel" },
     h("div", { class: "row" },
       h("strong", { class: "grow path" }, group.files[0].path.split("/").pop()),
@@ -89,11 +91,12 @@ function groupPanel(group, reload) {
       h("span", { class: "muted" }, `${formatSize(group.reclaimable)} extra`),
       h("button", { class: "quiet", onclick: () => showRuleDialog(foldersOf(group), reload) }, "Keep by folder…"),
       keep, remove),
+    comparisonBadges(comparison, group.type),
     h("ul", { class: "files" }, group.files.map((file, index) => h("li", {},
-      h("label", { class: "grow path" }, boxes[index], " ", file.path),
+      h("label", { class: "grow path" }, boxes[index], " ", markedPath(file, comparison)),
       file.isNew && h("span", { class: "badge new" }, "New copy"),
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
-      h("span", { class: "muted" }, new Date(file.modified).toLocaleDateString())))));
+      h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));
   update();
   return panel;
 }

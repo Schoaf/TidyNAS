@@ -1,4 +1,5 @@
 import { cleanUp } from "./cleanup.js";
+import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { api, apiURL, formatCount, formatSize, h, run, toast } from "./ui.js";
 
 export const review = { title: "Photo review", render };
@@ -126,7 +127,7 @@ function render(main) {
         else return;
         event.preventDefault();
       },
-    }, image, tile.label, h("span", { class: "caption" }, h("bdi", {}, caption)));
+    }, image, tile.label, h("span", { class: group ? "caption full" : "caption" }, h("bdi", {}, ...[caption].flat())));
     tiles.push(tile);
     observer.observe(tile.element);
     image.src = thumbnailURL(file, "small");
@@ -135,22 +136,36 @@ function render(main) {
 
   const preview = (tile) => {
     const image = h("img", { alt: "" });
-    const caption = h("span", { class: "grow path" });
+    const caption = h("div", { class: "grow path" });
     const state = h("button", { onclick: () => { toggle(tile, false); show(tile); } });
     const show = (next) => {
       if (!next) return;
       tile = next;
       image.src = thumbnailURL(tile.file, "large");
-      caption.textContent = `${tile.file.path} (${formatSize(tile.file.size)})`;
+      const { group } = tile;
+      if (group) {
+        // All copies look the same, so show what tells them apart.
+        const copies = tiles.filter((candidate) => candidate.group === group);
+        caption.replaceChildren(comparisonBadges(group.comparison, group.type), h("ul", { class: "files" }, copies.map((copy) =>
+          h("li", { class: copy === tile && "current" },
+            h("label", { class: "grow path" },
+              h("input", { type: "checkbox", checked: copy.isKept, onchange: () => { toggle(copy, false); show(copy); dialog.focus(); } }), " ",
+              markedPath(copy.file, group.comparison)),
+            h("span", { class: `part ${group.comparison.date[0]}` }, new Date(copy.file.modified).toLocaleDateString())))));
+      } else {
+        caption.textContent = `${tile.file.path} (${formatSize(tile.file.size)})`;
+      }
+      state.hidden = Boolean(group);
       state.textContent = tile.isKept ? "✓ Keep" : "Remove";
       state.classList.toggle("primary", tile.isKept);
     };
     const dialog = h("dialog", {
-      class: "preview",
+      class: "preview", tabindex: -1,
       onclose: () => { dialog.remove(); tile.element.focus(); },
       onkeydown: (event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") show(move(tile, event.key));
         else if (event.key === "k" || event.key === "Enter") { toggle(tile, false); show(tile); }
+        else if (event.key === " " && event.target.type === "checkbox") return;
         else if (event.key === " ") dialog.close();
         else return;
         event.preventDefault();
@@ -159,6 +174,7 @@ function render(main) {
     show(tile);
     document.body.append(dialog);
     dialog.showModal();
+    dialog.focus();
   };
 
   const load = async () => {
@@ -176,15 +192,21 @@ function render(main) {
     grid.classList.toggle("grouped", isDuplicates());
     if (isDuplicates()) {
       for (const group of page.groups) {
-        grid.append(h("section", { class: "panel photo-group" }, group.files.map((file, index) =>
-          addTile({ ...file, size: group.size }, group, index === 0, file.path.split("/").slice(-2).join("/")))));
+        group.comparison = compareFiles(group.files);
+        grid.append(h("section", { class: "panel" }, comparisonBadges(group.comparison, group.type),
+          h("div", { class: "photo-group" }, group.files.map((file, index) =>
+            addTile({ ...file, size: group.size }, group, index === 0, [
+              markedPath(file, group.comparison, true),
+              h("span", { class: `part date ${group.comparison.date[0]}` }, new Date(file.modified).toLocaleDateString()),
+              index === 0 && h("span", { class: "reason" }, `Suggested: ${group.keepReason}`),
+            ].filter(Boolean))))));
       }
     } else {
       grid.append(...page.photos.map((file) => addTile(file, null, false, nameOf(file))));
     }
     if (!tiles.length && offset > 0) { offset = 0; await load(); return; }
     hint.textContent = isDuplicates()
-      ? "Click the photos to keep. One of each group is already marked. Everything marked “Remove” goes to quarantine."
+      ? "Click the photos to keep. One of each group is already marked. Green parts are the same in all copies, yellow ones similar, red ones different."
       : "Click the photos to keep. All others on the page go to quarantine, even if there is no other copy.";
     update();
     window.scrollTo(0, 0);
