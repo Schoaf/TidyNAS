@@ -22,15 +22,20 @@ import (
 const sampleSize = 64 << 10
 
 type scanState struct {
-	IsRunning   bool      `json:"isRunning"`
-	Phase       string    `json:"phase"` // files, hashes
-	Files       int       `json:"files"`
-	Bytes       int64     `json:"bytes"`
-	BytesToRead int64     `json:"bytesToRead"`
-	BytesRead   int64     `json:"bytesRead"`
-	Unreadable  int       `json:"unreadable"`
-	Result      string    `json:"result"` // done, stopped, failed
-	Finished    time.Time `json:"finished"`
+	IsRunning bool   `json:"isRunning"`
+	Phase     string `json:"phase"` // files, samples, hashes
+	Files     int    `json:"files"`
+	Bytes     int64  `json:"bytes"`
+	// How much the last scan found in the same folders, and the folders where that is not known.
+	BytesExpected  int64     `json:"bytesExpected"`
+	UnknownFolders []string  `json:"unknownFolders"`
+	FilesToSample  int       `json:"filesToSample"`
+	FilesSampled   int       `json:"filesSampled"`
+	BytesToRead    int64     `json:"bytesToRead"`
+	BytesRead      int64     `json:"bytesRead"`
+	Unreadable     int       `json:"unreadable"`
+	Result         string    `json:"result"` // done, stopped, failed
+	Finished       time.Time `json:"finished"`
 }
 
 type scanner struct {
@@ -71,14 +76,19 @@ func (s *scanner) start(folders []string) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.done = cancel, make(chan struct{})
-	s.state = scanState{IsRunning: true, Phase: "files"}
+	wasComplete := s.state.Result == "done"
+	s.state = scanState{IsRunning: true, Phase: "files", UnknownFolders: []string{}}
 	go func() {
 		defer close(s.done)
 		defer cancel()
 		// The thread stays locked and ends with this goroutine, so only the scan gets the low priority.
 		runtime.LockOSThread()
 		lowerPriority()
-		err := s.scan(ctx, withoutNested(folders))
+		folders := withoutNested(folders)
+		err := s.expect(folders, wasComplete)
+		if err == nil {
+			err = s.scan(ctx, folders)
+		}
 		s.update(func(state *scanState) {
 			state.IsRunning, state.Result, state.Finished = false, "done", time.Now()
 			if errors.Is(err, context.Canceled) {
@@ -134,6 +144,26 @@ type foundFile struct {
 	mtime int64
 }
 
+// expect finds out how much there is to scan, so that the progress can be shown.
+func (s *scanner) expect(folders []string, wasComplete bool) error {
+	for _, folder := range folders {
+		known := folderSize{}
+		if wasComplete {
+			var err error
+			if known, err = s.store.sizeOf(folder); err != nil {
+				return err
+			}
+		}
+		s.update(func(state *scanState) {
+			if known.Files == 0 {
+				state.UnknownFolders = append(state.UnknownFolders, folder)
+			}
+			state.BytesExpected += known.Size
+		})
+	}
+	return nil
+}
+
 func (s *scanner) scan(ctx context.Context, folders []string) error {
 	scan := time.Now().UnixNano()
 	if err := s.collect(ctx, folders, scan); err != nil {
@@ -142,7 +172,6 @@ func (s *scanner) scan(ctx context.Context, folders []string) error {
 	if _, err := s.store.Exec("DELETE FROM files WHERE scan <> ?", scan); err != nil {
 		return err
 	}
-	s.update(func(state *scanState) { state.Phase = "hashes" })
 	return s.hashCandidates(ctx)
 }
 
@@ -245,13 +274,18 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if index == 1 {
-			var total int64
-			for _, file := range files {
-				total += file.size
-			}
-			s.update(func(state *scanState) { state.BytesToRead = total })
+		isSample := index == 0
+		var total int64
+		for _, file := range files {
+			total += file.size
 		}
+		s.update(func(state *scanState) {
+			if isSample {
+				state.Phase, state.FilesToSample = "samples", len(files)
+			} else {
+				state.Phase, state.BytesToRead = "hashes", total
+			}
+		})
 		for _, file := range files {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -259,6 +293,9 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 			hash, err := hashUnchanged(file, func(open *os.File) (string, error) { return step.hash(ctx, open, file.size) })
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if isSample {
+				s.update(func(state *scanState) { state.FilesSampled++ })
 			}
 			if err != nil {
 				s.update(func(state *scanState) { state.Unreadable++ })

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -134,6 +135,23 @@ func TestScanFindsDuplicates(t *testing.T) {
 	nas.expectGroups("video/two.mkv video/one.mkv", "photo/c.jpg photo/new.jpg")
 	if state := nas.scanner.current(); state.BytesToRead != 8 {
 		t.Errorf("second scan read %d bytes, want 8", state.BytesToRead)
+	}
+}
+
+func TestScanProgress(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("photo/a.jpg", "same")
+	nas.write("photo/b.jpg", "same")
+	nas.scan()
+	state := nas.scanner.current()
+	if state.BytesExpected != 0 || !slices.Equal(state.UnknownFolders, []string{nas.path("photo")}) || state.FilesToSample != 2 || state.FilesSampled != 2 {
+		t.Errorf("first scan = %+v", state)
+	}
+	nas.write("video/c.mkv", "new")
+	nas.scan()
+	state = nas.scanner.current()
+	if state.BytesExpected != 8 || !slices.Equal(state.UnknownFolders, []string{nas.path("video")}) || state.BytesRead != state.BytesToRead {
+		t.Errorf("second scan = %+v", state)
 	}
 }
 

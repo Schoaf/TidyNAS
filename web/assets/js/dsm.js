@@ -18,6 +18,15 @@ async function callDSM(parameters) {
   return answer.data;
 }
 
+/** The size of each shared folder as DSM knows it, by path. Only volumes with Btrfs have it. */
+export async function shareSizes() {
+  const data = await callDSM({
+    api: "SYNO.Core.Share", version: 1, method: "list", shareType: JSON.stringify("all"), additional: JSON.stringify(["share_quota"]),
+  });
+  return new Map(data.shares.filter((share) => share.share_quota_used > 0)
+    .map((share) => [`${share.vol_path}/${share.name}`, share.share_quota_used * 1024 * 1024]));
+}
+
 /** Give TidyNAS access to a shared folder. The permissions of all others stay as they are. */
 export function allowAccess(share, canWrite) {
   const permission = { name: "TidyNAS", is_readonly: !canWrite, is_writable: canWrite, is_deny: false, is_custom: false };
