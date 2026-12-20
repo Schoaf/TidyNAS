@@ -125,13 +125,14 @@ type groupPage struct {
 	Reclaimable int64   `json:"reclaimable"`
 }
 
-func (g *groupIndex) find(query groupQuery) (groupPage, error) {
-	page := groupPage{Groups: []group{}}
+// matching returns the groups for a query, largest reclaimable space first.
+func (g *groupIndex) matching(query groupQuery) ([]group, error) {
 	groups, err := g.all()
 	if err != nil {
-		return page, err
+		return nil, err
 	}
 	text := strings.ToLower(query.Text)
+	result := []group{}
 	for _, candidate := range groups {
 		if candidate.IsKept || query.Pending[candidate.Hash] {
 			continue
@@ -139,17 +140,26 @@ func (g *groupIndex) find(query groupQuery) (groupPage, error) {
 		if query.Type != "" && candidate.Type != query.Type {
 			continue
 		}
-		if !slices.ContainsFunc(candidate.Files, func(file groupFile) bool {
+		if slices.ContainsFunc(candidate.Files, func(file groupFile) bool {
 			return (query.Folder == "" || isInside(file.Path, query.Folder)) &&
 				(text == "" || strings.Contains(strings.ToLower(file.Path), text))
 		}) {
-			continue
+			result = append(result, candidate)
 		}
-		if page.Total >= query.Offset && len(page.Groups) < query.Limit {
-			page.Groups = append(page.Groups, candidate)
-		}
-		page.Total++
-		page.Reclaimable += candidate.Reclaimable
 	}
+	return result, nil
+}
+
+func (g *groupIndex) find(query groupQuery) (groupPage, error) {
+	groups, err := g.matching(query)
+	if err != nil {
+		return groupPage{}, err
+	}
+	page := groupPage{Total: len(groups)}
+	for _, found := range groups {
+		page.Reclaimable += found.Reclaimable
+	}
+	start := min(query.Offset, len(groups))
+	page.Groups = groups[start:min(start+query.Limit, len(groups))]
 	return page, nil
 }

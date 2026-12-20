@@ -20,18 +20,16 @@ var (
 	generalFolder = regexp.MustCompile(`(?i)^(homes?|photos?|fotos?|photolibrary|bilder|pictures|images|videos?|filme|movies|music|musik|documents|dokumente|data|daten|shared?|public|volume\d+)$`)
 )
 
-// keepRank says how much speaks for keeping a file. Better ones compare as smaller.
-type keepRank struct {
+// folderRank says how much speaks for keeping the files of a folder. Better ones compare as smaller.
+type folderRank struct {
 	isUnsorted  bool
 	descriptive int // folders with a name that somebody chose
 	letters     int // in these names
 	depth       int
-	isCopy      bool
 }
 
-// rankFolders looks only at the folders in which the copies differ.
-func rankFolders(file groupFile, folders []string) keepRank {
-	rank := keepRank{depth: len(folders), isCopy: copyName.MatchString(filepath.Base(file.Path))}
+func rankFolders(folders []string) folderRank {
+	rank := folderRank{depth: len(folders)}
 	for _, folder := range folders {
 		letters := 0
 		for _, character := range folder {
@@ -50,6 +48,41 @@ func rankFolders(file groupFile, folders []string) keepRank {
 	return rank
 }
 
+// rankPaths ranks folders by the parts in which they differ.
+func rankPaths(paths []string) map[string]folderRank {
+	folders := make([][]string, len(paths))
+	for index, path := range paths {
+		folders[index] = strings.Split(path, "/")
+	}
+	common := 0
+	for common < len(folders[0]) && !slices.ContainsFunc(folders, func(other []string) bool {
+		return common >= len(other) || other[common] != folders[0][common]
+	}) {
+		common++
+	}
+	ranks := map[string]folderRank{}
+	for index, path := range paths {
+		ranks[path] = rankFolders(folders[index][common:])
+	}
+	return ranks
+}
+
+func (r folderRank) compare(other folderRank) int {
+	return cmp.Or(compareBool(r.isUnsorted, other.isUnsorted), cmp.Compare(other.descriptive, r.descriptive),
+		cmp.Compare(other.letters, r.letters), cmp.Compare(other.depth, r.depth))
+}
+
+// reason tells why this folder is better than another one, or "" when it isn't.
+func (r folderRank) reason(other folderRank) string {
+	switch {
+	case r == other:
+		return ""
+	case r.isUnsorted != other.isUnsorted:
+		return "already sorted into a folder"
+	}
+	return "most specific folder"
+}
+
 func compareBool(a, b bool) int {
 	switch {
 	case a == b:
@@ -63,36 +96,25 @@ func compareBool(a, b bool) int {
 // sortByKeep puts the file to keep first and tells why. A file that was sorted into a folder of its
 // own beats one that still lies in a general or temporary place.
 func sortByKeep(files []groupFile) string {
-	folders := make([][]string, len(files))
+	paths := make([]string, len(files))
 	for index, file := range files {
-		folders[index] = strings.Split(filepath.Dir(file.Path), "/")
+		paths[index] = filepath.Dir(file.Path)
 	}
-	common := 0
-	for common < len(folders[0]) && !slices.ContainsFunc(folders, func(other []string) bool {
-		return common >= len(other) || other[common] != folders[0][common]
-	}) {
-		common++
-	}
-	ranks := map[string]keepRank{}
-	for index, file := range files {
-		ranks[file.Path] = rankFolders(file, folders[index][common:])
-	}
+	ranks := rankPaths(paths)
+	rank := func(file groupFile) folderRank { return ranks[filepath.Dir(file.Path)] }
+	isCopy := func(file groupFile) bool { return copyName.MatchString(filepath.Base(file.Path)) }
 
 	slices.SortFunc(files, func(a, b groupFile) int {
-		first, second := ranks[a.Path], ranks[b.Path]
-		return cmp.Or(compareBool(first.isUnsorted, second.isUnsorted), cmp.Compare(second.descriptive, first.descriptive),
-			cmp.Compare(second.letters, first.letters), cmp.Compare(second.depth, first.depth), compareBool(first.isCopy, second.isCopy),
-			a.Modified.Compare(b.Modified), cmp.Compare(a.Path, b.Path))
+		return cmp.Or(rank(a).compare(rank(b)), compareBool(isCopy(a), isCopy(b)), a.Modified.Compare(b.Modified), cmp.Compare(a.Path, b.Path))
 	})
-	first, second := ranks[files[0].Path], ranks[files[1].Path]
+	first, second := files[0], files[1]
+	if reason := rank(first).reason(rank(second)); reason != "" {
+		return reason
+	}
 	switch {
-	case first.isUnsorted != second.isUnsorted:
-		return "already sorted into a folder"
-	case first.descriptive != second.descriptive, first.letters != second.letters, first.depth != second.depth:
-		return "most specific folder"
-	case first.isCopy != second.isCopy:
+	case isCopy(first) != isCopy(second):
 		return "not named like a copy"
-	case !files[0].Modified.Equal(files[1].Modified):
+	case !first.Modified.Equal(second.Modified):
 		return "oldest file"
 	}
 	return "first by name"

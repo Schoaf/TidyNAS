@@ -28,21 +28,37 @@ func (s *store) file(ref fileRef) (indexedFile, error) {
 	return file, err
 }
 
-func (s *store) filesWithHash(hash string) (map[string]indexedFile, error) {
-	rows, err := s.Query("SELECT path, size, mtime, hash FROM files WHERE hash = ? AND hash <> ''", hash)
+func (s *store) queryIndexed(query string, arguments ...any) ([]indexedFile, error) {
+	rows, err := s.Query(query, arguments...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	files := map[string]indexedFile{}
+	files := []indexedFile{}
 	for rows.Next() {
 		var file indexedFile
 		if err := rows.Scan(&file.path, &file.size, &file.mtime, &file.hash); err != nil {
 			return nil, err
 		}
-		files[file.path] = file
+		files = append(files, file)
 	}
 	return files, rows.Err()
+}
+
+func (s *store) filesWithHash(hash string) (map[string]indexedFile, error) {
+	files, err := s.queryIndexed("SELECT path, size, mtime, hash FROM files WHERE hash = ? AND hash <> ''", hash)
+	result := map[string]indexedFile{}
+	for _, file := range files {
+		result[file.path] = file
+	}
+	return result, err
+}
+
+// filesInFolder returns the files directly in a folder, without those that only serve the system.
+func (s *store) filesInFolder(folder string) ([]indexedFile, error) {
+	files, err := s.queryIndexed(`SELECT path, size, mtime, hash FROM files
+		WHERE rtrim(path, replace(path, '/', '')) = ? ORDER BY path`, folder+"/")
+	return slices.DeleteFunc(files, func(file indexedFile) bool { return isSystemFile(filepath.Base(file.path)) }), err
 }
 
 type photo struct {

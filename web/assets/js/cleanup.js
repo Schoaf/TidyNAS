@@ -25,14 +25,18 @@ export async function cleanUp(request, onSettled) {
   waitForBatch(batch).then((result) => {
     showFailures(result, "moved");
     onSettled?.(result);
-    if (!result.done) return;
-    toast(`${formatCount(result.done, "file")} moved to quarantine.`, {
+    if (!result.done && !result.moved) return;
+    const parts = [
+      result.done && `${formatCount(result.done, "file")} moved to quarantine`,
+      result.moved && `${formatCount(result.moved, "file")} moved to ${request.moves[0].folder.split("/").pop()}`,
+    ];
+    toast(`${parts.filter(Boolean).join(", ")}.`, {
       action: "Undo",
       onAction: () => run(null, async () => {
         const undo = await api("POST", "quarantine/restore", { batch, isUndo: true });
         const restored = await waitForBatch(undo.batch);
         showFailures(restored, "restored");
-        toast(`${formatCount(restored.done, "file")} restored.`);
+        toast(`${formatCount(restored.done + restored.moved, "file")} restored.`);
         onSettled?.(restored);
       }),
     });

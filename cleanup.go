@@ -35,6 +35,7 @@ type cleanupRequest struct {
 	Groups []groupCleanup `json:"groups"`
 	Photos []fileRef      `json:"photos"` // to remove, without the need for another copy
 	Keep   []fileRef      `json:"keep"`   // looked at and kept, so don't show them again
+	Moves  []moveRequest  `json:"moves"`
 }
 
 type cleanupFailure struct {
@@ -44,7 +45,8 @@ type cleanupFailure struct {
 
 type cleanupResult struct {
 	Batch  string           `json:"batch"`
-	Done   int              `json:"done"`
+	Done   int              `json:"done"`  // moved to the quarantine, restored or deleted
+	Moved  int              `json:"moved"` // moved to another folder, or back
 	Failed []cleanupFailure `json:"failed"`
 }
 
@@ -186,8 +188,18 @@ func (c *cleaner) clean(request cleanupRequest) string {
 	for _, photo := range slices.Concat(request.Photos, request.Keep) {
 		job.paths = append(job.paths, photo.Path)
 	}
+	for _, move := range request.Moves {
+		job.paths = append(job.paths, move.Path)
+	}
 	// The batch is only known once the job is queued, so it is read from the result.
 	job.run = func(ctx context.Context, result *cleanupResult) {
+		for _, move := range request.Moves {
+			if err := c.moveToFolder(ctx, move, result.Batch); err != nil {
+				result.fail(move.Path, err)
+				continue
+			}
+			result.Moved++
+		}
 		for _, group := range request.Groups {
 			c.cleanGroup(ctx, group, result)
 		}
@@ -403,7 +415,7 @@ func (s *store) quarantined(filter quarantineFilter) ([]quarantined, error) {
 	return result, rows.Err()
 }
 
-func (c *cleaner) forEach(filter quarantineFilter, after func() error, work func(quarantined) error) string {
+func (c *cleaner) forEach(filter quarantineFilter, after func(context.Context, *cleanupResult) error, work func(quarantined) error) string {
 	return c.enqueue(cleanupJob{run: func(ctx context.Context, result *cleanupResult) {
 		items, err := c.store.quarantined(filter)
 		if err != nil {
@@ -421,7 +433,7 @@ func (c *cleaner) forEach(filter quarantineFilter, after func() error, work func
 			}
 			result.Done++
 		}
-		if err := after(); err != nil {
+		if err := after(ctx, result); err != nil {
 			result.fail("", err)
 		}
 	}})
@@ -429,9 +441,12 @@ func (c *cleaner) forEach(filter quarantineFilter, after func() error, work func
 
 // restore moves files back. An undo also takes back what was decided together with the removal.
 func (c *cleaner) restore(filter quarantineFilter, isUndo bool) string {
-	after := func() error {
+	after := func(ctx context.Context, result *cleanupResult) error {
 		if !isUndo || filter.Batch == "" {
 			return nil
+		}
+		if err := c.undoMoves(ctx, filter.Batch, result); err != nil {
+			return err
 		}
 		_, err := c.store.Exec("DELETE FROM reviewed WHERE batch = ?", filter.Batch)
 		return err
@@ -474,7 +489,7 @@ func (c *cleaner) restore(filter quarantineFilter, isUndo bool) string {
 }
 
 func (c *cleaner) deleteForever(filter quarantineFilter) string {
-	return c.forEach(filter, func() error { return nil }, func(item quarantined) error {
+	return c.forEach(filter, func(context.Context, *cleanupResult) error { return nil }, func(item quarantined) error {
 		// A missing file may only be on a volume that isn't there at the moment, so keep its record then.
 		if err := os.Remove(item.stored); err != nil {
 			return err
@@ -487,6 +502,9 @@ func (c *cleaner) deleteForever(filter quarantineFilter) string {
 
 // recover settles files that were on the move when the package ended unexpectedly.
 func (c *cleaner) recover() error {
+	if err := c.recoverMoves(); err != nil {
+		return err
+	}
 	items, err := c.store.quarantined(quarantineFilter{})
 	if err != nil {
 		return err

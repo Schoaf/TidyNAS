@@ -1,4 +1,5 @@
 import { cleanUp } from "./cleanup.js";
+import { clusterPanel } from "./cluster.js";
 import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { scanPanel } from "./scan.js";
@@ -15,20 +16,18 @@ function render(main) {
   const summary = h("p", { class: "muted" });
   const list = h("div");
   const more = h("button", { hidden: true }, "Show more");
-  let shown = 0;
   let request = 0;
 
   const load = async (isMore) => {
     const current = ++request;
-    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? shown : 0 });
-    const page = await api("GET", `groups?${query}`);
+    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0 });
+    const page = await api("GET", `clusters?${query}`);
     if (current !== request) return;
-    if (!isMore) { list.replaceChildren(); shown = 0; }
-    list.append(...page.groups.map((group) => groupPanel(group, reload)));
-    shown = list.children.length;
-    more.hidden = shown >= page.total;
+    if (!isMore) list.replaceChildren();
+    list.append(...page.clusters.map((cluster) => (cluster.groups.length > 1 ? clusterPanel(cluster, reload) : groupPanel(cluster.groups[0], reload))));
+    more.hidden = list.children.length >= page.total;
     summary.textContent = page.total
-      ? `${formatCount(page.total, "duplicate group")}, up to ${formatSize(page.reclaimable)} could be freed. Checked files stay, the others go to quarantine.`
+      ? `${formatCount(page.groups, "duplicate group")}, up to ${formatSize(page.reclaimable)} could be freed. Checked files stay, the others go to quarantine.`
       : "No duplicates to show.";
   };
   const reload = () => run(null, () => load(false));

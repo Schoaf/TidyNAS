@@ -64,15 +64,19 @@ func (a *app) startScan() error {
 	return a.scanner.start(folders)
 }
 
-func (a *app) listGroups(r *http.Request) (any, error) {
+func (a *app) groupQuery(r *http.Request) groupQuery {
 	query := r.URL.Query()
 	offset, limit := paging(query)
 	hashes, _ := a.cleaner.pending()
-	return a.groups.find(groupQuery{
+	return groupQuery{
 		Type: query.Get("type"), Folder: query.Get("folder"), Text: query.Get("text"),
 		Offset: offset, Limit: limit, Pending: hashes,
-	})
+	}
 }
+
+func (a *app) listGroups(r *http.Request) (any, error) { return a.groups.find(a.groupQuery(r)) }
+
+func (a *app) listClusters(r *http.Request) (any, error) { return a.groups.clusters(a.groupQuery(r)) }
 
 func paging(query url.Values) (offset, limit int) {
 	offset, _ = strconv.Atoi(query.Get("offset"))

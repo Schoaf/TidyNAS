@@ -73,6 +73,7 @@ func (a *app) handler() http.Handler {
 	private("POST /api/scan", func(*http.Request) (any, error) { return nil, a.startScan() })
 	private("DELETE /api/scan", func(*http.Request) (any, error) { a.scanner.stop(); return nil, nil })
 	private("GET /api/groups", a.listGroups)
+	private("GET /api/clusters", a.listClusters)
 	private("PUT /api/groups/{hash}/keep", a.keepGroup)
 	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
 	private("GET /api/photos", a.listPhotos)

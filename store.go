@@ -52,6 +52,21 @@ var migrations = []string{`
 	CREATE INDEX quarantine_batch ON quarantine (batch);
 	CREATE TABLE reviewed (path TEXT PRIMARY KEY, version TEXT NOT NULL, batch TEXT NOT NULL);
 	CREATE INDEX files_hash ON files (hash);
+`, `
+	-- The expression is the folder of the path, with a slash at the end.
+	CREATE INDEX files_folder ON files (rtrim(path, replace(path, '/', '')));
+	CREATE TABLE moves (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		batch TEXT NOT NULL,
+		source TEXT NOT NULL,
+		target TEXT NOT NULL,
+		part TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		mtime INTEGER NOT NULL,
+		hash TEXT NOT NULL,
+		is_settled INTEGER NOT NULL
+	);
+	CREATE INDEX moves_batch ON moves (batch);
 `}
 
 type store struct{ *sql.DB }

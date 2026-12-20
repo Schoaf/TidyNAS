@@ -101,3 +101,9 @@ dialog.preview img { width: 100%; height: 100%; object-fit: contain; }
 li.current { font-weight: 600; }
 dialog.preview:focus { outline: none; }
 dialog.preview .files { max-height: 25vh; overflow: auto; }
+.strip { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0; }
+.strip img, li img.tiny { object-fit: cover; border-radius: .3rem; background: light-dark(#e3e8e8, #262e2e); }
+.strip img { width: 72px; height: 72px; }
+li img.tiny { width: 40px; height: 40px; }
+.cluster details { margin-top: .5rem; }
+.cluster details .files { max-height: 45vh; overflow: auto; }

@@ -1,0 +1,137 @@
+// One entry for all duplicates that are in the same folders.
+import { cleanUp } from "./cleanup.js";
+import { compareFiles, markedPath } from "./compare.js";
+import { showRuleDialog } from "./decisions.js";
+import { formatCount, formatSize, h, run, thumbnailURL } from "./ui.js";
+
+const maxPreviews = 10;
+const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/"));
+const nameOf = (path) => path.split("/").pop();
+
+export function clusterPanel({ folders, groups, keepReason }, reload) {
+  const paths = folders.map((folder) => folder.path);
+  const isOneFolder = folders.length === 1;
+  const comparison = compareFiles(paths.map((path) => ({ path: `${path}/`, modified: 0 })));
+  const keepBoxes = paths.map((path, index) => h("input", {
+    type: "checkbox", checked: index === 0, disabled: isOneFolder, "aria-label": `Keep the files in ${path}`, onchange: () => update(),
+  }));
+  const notes = folders.map(() => h("span", { class: "compare" }));
+  const groupBoxes = groups.map((group) => h("input", {
+    type: "checkbox", checked: true, "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => updateButton(),
+  }));
+  const moving = h("div");
+  let moves = []; // {box, file}
+
+  const keptFolders = () => paths.filter((_, index) => keepBoxes[index].checked);
+
+  // In each kept folder one copy stays, all others go.
+  const removedFiles = (group) => {
+    const open = new Set(keptFolders());
+    return group.files.filter((file) => !open.delete(folderOf(file)));
+  };
+  const request = () => {
+    const [target] = keptFolders();
+    return {
+      groups: groups.filter((_, index) => groupBoxes[index].checked)
+        .map((group) => ({ hash: group.hash, remove: removedFiles(group).map((file) => file.path) }))
+        .filter((group) => group.remove.length),
+      moves: moves.filter(({ box }) => box.checked).map(({ file }) => ({ path: file.path, version: file.version, folder: target })),
+    };
+  };
+
+  const clean = h("button", {
+    class: "primary",
+    onclick: () => run(clean, async () => {
+      await cleanUp(request(), reload);
+      panel.remove();
+    }).then(updateButton),
+  });
+  const updateButton = () => {
+    const { groups: chosen, moves: movedFiles } = request();
+    const count = chosen.reduce((sum, group) => sum + group.remove.length, 0);
+    clean.textContent = movedFiles.length ? `Remove ${count}, move ${movedFiles.length}` : `Remove ${count}`;
+    clean.disabled = !keptFolders().length || !(count + movedFiles.length);
+  };
+
+  const update = () => {
+    const kept = keptFolders();
+    const missing = [];
+    folders.forEach((folder, index) => {
+      const note = notes[index];
+      note.hidden = isOneFolder || !kept.length || keepBoxes[index].checked;
+      if (note.hidden) return;
+      const isListed = folder.onlyHere.length === folder.onlyHereCount;
+      const onlyHere = folder.onlyHere.filter((file) => !kept.some((path) => file.in.includes(path)));
+      missing.push(...onlyHere);
+      const isComplete = isListed && !onlyHere.length;
+      note.className = `compare ${isComplete ? "same" : "similar"}`;
+      if (isComplete) note.textContent = "Everything in here is also in a kept folder";
+      else if (isListed) note.textContent = `${formatCount(onlyHere.length, "other file")} only here`;
+      else note.textContent = `${formatCount(folder.onlyHereCount, "file")} not in all of these folders`;
+    });
+    showMoves(kept.length === 1 ? missing : [], kept[0]);
+    updateButton();
+  };
+
+  const showMoves = (missing, target) => {
+    const seen = new Set();
+    const files = missing.filter(({ hash }) => !hash || (!seen.has(hash) && seen.add(hash)));
+    moves = files.map((file) => ({
+      file, box: h("input", { type: "checkbox", "aria-label": `Move ${file.path}`, onchange: () => updateAll() }),
+    }));
+    moving.replaceChildren();
+    if (!files.length) return;
+    const all = h("input", {
+      type: "checkbox",
+      onchange: () => { for (const { box } of moves) box.checked = all.checked; updateButton(); },
+    });
+    const updateAll = () => {
+      const count = moves.filter(({ box }) => box.checked).length;
+      all.checked = count === moves.length;
+      all.indeterminate = count > 0 && count < moves.length;
+      updateButton();
+    };
+    moving.append(
+      h("label", {}, all, ` Also move ${formatCount(files.length, "file")} missing in `, h("strong", {}, nameOf(target)), " there"),
+      h("details", {}, h("summary", { class: "muted" }, "Choose files"),
+        h("p", { class: "muted" }, "If a name is already taken there, the moved file gets a number."),
+        h("ul", { class: "files" }, moves.map(({ box, file }) => h("li", {},
+          h("label", { class: "row grow path" }, box, picture(file, "tiny"), h("span", { class: "grow" }, file.path)),
+          h("span", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleDateString()}`))))));
+  };
+
+  const list = h("ul", { class: "files" });
+  const details = h("details", {
+    ontoggle: () => {
+      if (!details.open || list.children.length) return;
+      list.append(...groups.map((group, index) => h("li", {},
+        h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
+          h("span", { class: "grow" }, [...new Set(group.files.map((file) => nameOf(file.path)))].join(", "))),
+        group.files.some((file) => file.isNew) && h("span", { class: "badge new" }, "New copy"),
+        h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));
+    },
+  }, h("summary", {}, `Show ${formatCount(groups.length, "file")}`), h("p", { class: "muted" }, "Unchecked files are left as they are."), list);
+
+  const photos = groups.filter((group) => group.type === "photo").slice(0, maxPreviews);
+  const reclaimable = groups.reduce((sum, group) => sum + group.reclaimable, 0);
+  const panel = h("section", { class: "panel cluster" },
+    h("div", { class: "row" },
+      h("strong", { class: "grow" }, `${formatCount(groups.length, "file")} ${isOneFolder ? "more than once in one folder" : `in the same ${folders.length} folders`}`),
+      h("span", { class: "muted" }, `${formatSize(reclaimable)} extra`),
+      h("button", { class: "quiet", onclick: () => showRuleDialog(paths, reload) }, "Keep by folder…"), clean),
+    h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
+      h("label", { class: "grow path" }, keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison)),
+      index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
+      notes[index],
+      h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),
+    photos.length > 0 && h("div", { class: "strip" }, photos.map((group) => picture(group.files[0], "", group.type))),
+    moving, details);
+  update();
+  return panel;
+}
+
+function picture(file, className, type = file.type) {
+  if (type !== "photo") return null;
+  const image = h("img", { class: className, loading: "lazy", alt: "", title: nameOf(file.path), src: thumbnailURL(file, "small"), onerror: () => image.remove() });
+  return image;
+}

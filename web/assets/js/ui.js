@@ -24,6 +24,8 @@ export class ApiError extends Error {
 // DSM only knows api.cgi, so the route and the method are parameters.
 export const apiURL = (route, parameters) => `api.cgi?${new URLSearchParams({ route, ...parameters })}`;
 
+export const thumbnailURL = (file, size) => apiURL("thumbnail", { path: file.path, version: file.version, size });
+
 export async function api(method, path, body) {
   const [route, query] = path.split("?");
   let answer;

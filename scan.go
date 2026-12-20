@@ -189,7 +189,7 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 				}
 				return nil
 			}
-			if !entry.Type().IsRegular() {
+			if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), partPrefix) {
 				return nil
 			}
 			info, err := entry.Info()
