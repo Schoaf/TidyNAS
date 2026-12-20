@@ -37,6 +37,21 @@ var migrations = []string{`
 		created INTEGER NOT NULL,
 		UNIQUE (first, second)
 	);
+`, `
+	CREATE TABLE quarantine (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		batch TEXT NOT NULL,
+		original TEXT NOT NULL,
+		stored TEXT NOT NULL,
+		size INTEGER NOT NULL,
+		mtime INTEGER NOT NULL,
+		hash TEXT NOT NULL,
+		moved INTEGER NOT NULL,
+		is_settled INTEGER NOT NULL
+	);
+	CREATE INDEX quarantine_batch ON quarantine (batch);
+	CREATE TABLE reviewed (path TEXT PRIMARY KEY, version TEXT NOT NULL, batch TEXT NOT NULL);
+	CREATE INDEX files_hash ON files (hash);
 `}
 
 type store struct{ *sql.DB }

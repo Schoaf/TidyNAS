@@ -1,10 +1,12 @@
+import { quarantine } from "./quarantine.js";
+import { review } from "./review.js";
 import { api, h, run } from "./ui.js";
 import { decisions } from "./decisions.js";
 import { duplicates } from "./duplicates.js";
 import { folders } from "./folders.js";
 
 // Each view renders into <main> and may return a function that cleans up after it.
-const views = { duplicates, decisions, folders };
+const views = { duplicates, review, quarantine, decisions, folders };
 const start = "duplicates";
 
 const header = document.querySelector("header");

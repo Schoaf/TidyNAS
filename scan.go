@@ -125,7 +125,7 @@ func isInside(path, folder string) bool {
 
 func isSkippedFolder(name string) bool {
 	// @eaDir holds thumbnails, #recycle and #snapshot hold deleted and old files.
-	return strings.HasPrefix(name, "@") || name == "#recycle" || name == "#snapshot"
+	return strings.HasPrefix(name, "@") || name == "#recycle" || name == "#snapshot" || name == quarantineFolder
 }
 
 type foundFile struct {

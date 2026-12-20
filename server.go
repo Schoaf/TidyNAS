@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"sync"
 )
 
 //go:embed web
@@ -19,6 +20,11 @@ type app struct {
 	store   *store
 	groups  *groupIndex
 	scanner *scanner
+	cleaner *cleaner
+	thumbs  *thumbnailer
+
+	// Scanning and cleaning up at the same time would mix up the index.
+	starting sync.Mutex
 }
 
 func newApp(checker loginChecker, volumes, dataFolder string) (*app, error) {
@@ -31,11 +37,18 @@ func newApp(checker loginChecker, volumes, dataFolder string) (*app, error) {
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
+	a.cleaner, err = newCleaner(store, volumes, a.groups.invalidate)
+	if err != nil {
+		return nil, errors.Join(err, store.Close())
+	}
+	a.thumbs = newThumbnailer(store, dataFolder)
+	go a.thumbs.trim(maxThumbnailCache)
 	return a, nil
 }
 
 func (a *app) close() error {
 	a.scanner.stop()
+	a.cleaner.stop()
 	return a.store.Close()
 }
 
@@ -74,6 +87,14 @@ func (a *app) handler() http.Handler {
 	private("GET /api/groups", a.listGroups)
 	private("PUT /api/groups/{hash}/keep", a.keepGroup)
 	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
+	private("GET /api/photos", a.listPhotos)
+	private("GET /api/photos/folders", func(*http.Request) (any, error) { return a.store.photoFolders() })
+	mux.Handle("GET /api/thumbnail", a.auth.require(a.thumbs))
+	private("GET /api/cleanup", func(*http.Request) (any, error) { return a.cleaner.status(), nil })
+	private("POST /api/cleanup", a.cleanUp)
+	private("GET /api/quarantine", func(*http.Request) (any, error) { return a.store.quarantined(quarantineFilter{}) })
+	private("POST /api/quarantine/restore", a.restore)
+	private("POST /api/quarantine/delete", a.deleteForever)
 	private("GET /api/decisions", a.listDecisions)
 	private("POST /api/rules", a.addRule)
 	private("DELETE /api/rules/{id}", a.removeRule)

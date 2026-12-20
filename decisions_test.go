@@ -67,7 +67,7 @@ func TestFolderRules(t *testing.T) {
 	for _, test := range tests {
 		files := []groupFile{}
 		for path := range strings.FieldsSeq(test.paths) {
-			files = append(files, groupFile{Path: path})
+			files = append(files, groupFile{fileRef: fileRef{Path: path}})
 		}
 		if got := isCoveredByRules(files, rules); got != test.want {
 			t.Errorf("%s: covered = %v, want %v", test.paths, got, test.want)

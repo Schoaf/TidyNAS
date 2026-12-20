@@ -11,8 +11,7 @@ import (
 )
 
 type groupFile struct {
-	ID       int64     `json:"id"`
-	Path     string    `json:"path"`
+	fileRef
 	Modified time.Time `json:"modified"`
 	IsNew    bool      `json:"isNew"` // came up after the group was marked as kept
 }
@@ -49,7 +48,7 @@ func (g *groupIndex) all() ([]group, error) {
 	if g.groups != nil {
 		return g.groups, nil
 	}
-	rows, err := g.store.Query(`SELECT id, path, size, mtime, hash FROM files WHERE hash <> '' AND (size, hash) IN
+	rows, err := g.store.Query(`SELECT path, size, mtime, hash FROM files WHERE hash <> '' AND (size, hash) IN
 		(SELECT size, hash FROM files WHERE hash <> '' GROUP BY size, hash HAVING count(*) > 1) ORDER BY size, hash`)
 	if err != nil {
 		return nil, err
@@ -60,10 +59,11 @@ func (g *groupIndex) all() ([]group, error) {
 		var file groupFile
 		var size, mtime int64
 		var hash string
-		if err := rows.Scan(&file.ID, &file.Path, &size, &mtime, &hash); err != nil {
+		if err := rows.Scan(&file.Path, &size, &mtime, &hash); err != nil {
 			return nil, err
 		}
 		file.Modified = time.Unix(0, mtime)
+		file.Version = foundFile{size: size, mtime: mtime}.version()
 		if len(groups) == 0 || groups[len(groups)-1].Hash != hash {
 			groups = append(groups, group{Hash: hash, Size: size})
 		}
@@ -143,6 +143,7 @@ func fileType(path string) string {
 type groupQuery struct {
 	Type, Folder, Text string
 	Offset, Limit      int
+	Pending            map[string]bool // hashes that are being cleaned up
 }
 
 type groupPage struct {
@@ -159,7 +160,7 @@ func (g *groupIndex) find(query groupQuery) (groupPage, error) {
 	}
 	text := strings.ToLower(query.Text)
 	for _, candidate := range groups {
-		if candidate.IsKept {
+		if candidate.IsKept || query.Pending[candidate.Hash] {
 			continue
 		}
 		if query.Type != "" && candidate.Type != query.Type {

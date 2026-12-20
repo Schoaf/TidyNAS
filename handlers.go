@@ -2,6 +2,7 @@ package main
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 )
@@ -45,6 +46,11 @@ func (a *app) saveFolders(r *http.Request) (any, error) {
 }
 
 func (a *app) startScan() error {
+	a.starting.Lock()
+	defer a.starting.Unlock()
+	if a.cleaner.status().Pending > 0 {
+		return badRequest("Files are being cleaned up. Try again in a moment.")
+	}
 	shares, err := a.sharesWithSelection()
 	if err != nil {
 		return err
@@ -60,9 +66,72 @@ func (a *app) startScan() error {
 
 func (a *app) listGroups(r *http.Request) (any, error) {
 	query := r.URL.Query()
-	offset, _ := strconv.Atoi(query.Get("offset"))
+	offset, limit := paging(query)
+	hashes, _ := a.cleaner.pending()
 	return a.groups.find(groupQuery{
 		Type: query.Get("type"), Folder: query.Get("folder"), Text: query.Get("text"),
-		Offset: max(0, offset), Limit: 50,
+		Offset: offset, Limit: limit, Pending: hashes,
 	})
+}
+
+func paging(query url.Values) (offset, limit int) {
+	offset, _ = strconv.Atoi(query.Get("offset"))
+	limit, err := strconv.Atoi(query.Get("limit"))
+	if err != nil {
+		limit = 50
+	}
+	return max(0, offset), min(max(1, limit), 200)
+}
+
+func (a *app) listPhotos(r *http.Request) (any, error) {
+	query := r.URL.Query()
+	offset, limit := paging(query)
+	_, paths := a.cleaner.pending()
+	return a.store.photoPage(query.Get("folder"), paths, offset, limit)
+}
+
+// whileNotScanning starts a job that changes files and returns its batch.
+func (a *app) whileNotScanning(start func() string) (any, error) {
+	a.starting.Lock()
+	defer a.starting.Unlock()
+	if a.scanner.current().IsRunning {
+		return nil, badRequest("Wait until the scan has finished, or stop it.")
+	}
+	return map[string]string{"batch": start()}, nil
+}
+
+func (a *app) cleanUp(r *http.Request) (any, error) {
+	var request cleanupRequest
+	if err := readJSON(r, &request); err != nil {
+		return nil, err
+	}
+	return a.whileNotScanning(func() string { return a.cleaner.clean(request) })
+}
+
+func (a *app) restore(r *http.Request) (any, error) {
+	var input struct {
+		quarantineFilter
+		IsUndo bool
+	}
+	if err := readJSON(r, &input); err != nil {
+		return nil, err
+	}
+	if input.ID == 0 && input.Batch == "" {
+		return nil, badRequest("Choose what to restore.")
+	}
+	return a.whileNotScanning(func() string { return a.cleaner.restore(input.quarantineFilter, input.IsUndo) })
+}
+
+func (a *app) deleteForever(r *http.Request) (any, error) {
+	var input struct {
+		quarantineFilter
+		IsAll bool
+	}
+	if err := readJSON(r, &input); err != nil {
+		return nil, err
+	}
+	if !input.IsAll && input.ID == 0 && input.Batch == "" {
+		return nil, badRequest("Choose what to delete.")
+	}
+	return a.whileNotScanning(func() string { return a.cleaner.deleteForever(input.quarantineFilter) })
 }

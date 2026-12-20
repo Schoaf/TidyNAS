@@ -1,0 +1,240 @@
+import { cleanUp } from "./cleanup.js";
+import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
+
+export const review = { title: "Photo review", render };
+
+const groupsPerPage = 20;
+const photosPerPage = 60;
+
+const thumbnailURL = (file, size) => `api/thumbnail?${new URLSearchParams({ path: file.path, version: file.version, size })}`;
+const nameOf = (file) => file.path.split("/").pop();
+
+function render(main) {
+  let tiles = []; // {file, group, isKept, isSeen, hasPreview, isTouched, element}
+  let offset = 0;
+  let total = 0;
+  let lastClicked = null;
+  let request = 0;
+
+  const mode = h("select", { "aria-label": "What to review" },
+    h("option", { value: "duplicates" }, "Duplicate photos"), h("option", { value: "folder" }, "All photos in a folder"));
+  const folder = h("select", { "aria-label": "Folder", hidden: true });
+  const size = h("input", { type: "range", min: 100, max: 360, value: localStorage.getItem("thumbnail-size") ?? 180, "aria-label": "Thumbnail size" });
+  const hint = h("p", { class: "muted" });
+  const grid = h("div", { class: "photos" });
+  const status = h("span", { class: "grow", role: "status" });
+  const skip = h("button", {}, "Skip these");
+  const done = h("button", { class: "primary" });
+  const bar = h("div", { class: "review-bar row" }, status, skip, done);
+
+  const isDuplicates = () => mode.value === "duplicates";
+
+  // A photo counts as seen once it has loaded and most of it was on the screen.
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const tile = tiles.find((candidate) => candidate.element === entry.target);
+      if (tile) { tile.isVisible = entry.isIntersecting; markSeen(tile); }
+    }
+  }, { threshold: 0.6 });
+  const markSeen = (tile) => {
+    if (!tile.isVisible || !tile.isLoaded || tile.isSeen) return;
+    tile.isSeen = true;
+    update();
+  };
+
+  /** Sort the page into what gets removed, what stays, and what is left alone. */
+  const plan = () => {
+    const result = { groups: [], photos: [], keep: [], removed: [], left: 0, withoutKeeper: 0 };
+    if (isDuplicates()) {
+      for (const members of Map.groupBy(tiles, (tile) => tile.group).values()) {
+        if (!members.every((tile) => tile.isSeen)) { result.left += members.length; continue; }
+        const removed = members.filter((tile) => !tile.isKept);
+        const hasNone = removed.length === members.length;
+        if (hasNone) result.withoutKeeper++;
+        result.groups.push({ hash: members[0].group.hash, remove: removed.map((tile) => tile.file.path), allowNone: hasNone });
+        result.removed.push(...removed);
+      }
+      return result;
+    }
+    for (const tile of tiles) {
+      // Never remove what could not be shown, unless it was marked on purpose.
+      if (!tile.isSeen || (!tile.hasPreview && !tile.isTouched)) { result.left++; continue; }
+      const { path, version } = tile.file;
+      if (tile.isKept) result.keep.push({ path, version });
+      else { result.photos.push({ path, version }); result.removed.push(tile); }
+    }
+    return result;
+  };
+
+  const update = () => {
+    for (const tile of tiles) {
+      const isLeft = !isDuplicates() && !tile.hasPreview && !tile.isTouched && tile.isLoaded;
+      tile.element.setAttribute("aria-checked", tile.isKept);
+      tile.element.classList.toggle("seen", tile.isSeen && !isLeft);
+      tile.label.textContent = tile.isKept ? "✓ Keep" : isLeft ? "No preview, stays" : tile.isSeen ? "Remove" : "";
+    }
+    const { groups, photos, keep, removed, left } = plan();
+    const bytes = removed.reduce((sum, tile) => sum + tile.file.size, 0);
+    status.textContent = tiles.length
+      ? `${formatCount(total, isDuplicates() ? "group" : "photo")} to review. On this page: ${removed.length} to remove (${formatSize(bytes)}), ${left} left alone.`
+      : "Nothing left to review here.";
+    done.textContent = removed.length ? `Done, next: remove ${removed.length}` : "Done, next";
+    done.disabled = !groups.length && !photos.length && !keep.length;
+    skip.disabled = !tiles.length;
+  };
+
+  const setKept = (tile, isKept) => { tile.isKept = isKept; tile.isTouched = true; };
+  const toggle = (tile, isRange) => {
+    const isKept = !tile.isKept;
+    const from = tiles.indexOf(lastClicked);
+    const to = tiles.indexOf(tile);
+    const range = isRange && from >= 0 ? tiles.slice(Math.min(from, to), Math.max(from, to) + 1) : [tile];
+    // A range gets the state of the photo that was clicked first.
+    for (const member of range) setKept(member, isRange && from >= 0 ? lastClicked.isKept : isKept);
+    if (!isRange) lastClicked = tile;
+    update();
+  };
+
+  const move = (tile, key) => {
+    const index = tiles.indexOf(tile);
+    if (key === "ArrowLeft") return tiles[index - 1];
+    if (key === "ArrowRight") return tiles[index + 1];
+    const box = tile.element.getBoundingClientRect();
+    const rows = tiles.map((candidate) => ({ candidate, box: candidate.element.getBoundingClientRect() }))
+      .filter((entry) => (key === "ArrowDown" ? entry.box.top > box.top + 5 : entry.box.top < box.top - 5));
+    if (!rows.length) return undefined;
+    const distance = (entry) => Math.abs(entry.box.top - box.top) * 10 + Math.abs(entry.box.left - box.left);
+    return rows.reduce((best, entry) => (distance(entry) < distance(best) ? entry : best)).candidate;
+  };
+
+  const addTile = (file, group, isKept, caption) => {
+    const tile = { file, group, isKept, isSeen: false, isLoaded: false, hasPreview: false, isTouched: false };
+    const settle = (hasPreview) => { tile.isLoaded = true; tile.hasPreview = hasPreview; markSeen(tile); update(); };
+    const image = h("img", { alt: "", draggable: "false", onload: () => settle(true), onerror: () => {
+      image.replaceWith(h("span", { class: "placeholder" }, nameOf(file).split(".").pop().toUpperCase()));
+      settle(false);
+    } });
+    tile.label = h("span", { class: "state" });
+    tile.element = h("div", {
+      class: "photo", role: "checkbox", tabindex: 0, "aria-label": `Keep ${file.path}`, title: file.path,
+      onclick: (event) => toggle(tile, event.shiftKey),
+      ondblclick: () => preview(tile),
+      onkeydown: (event) => {
+        if (event.key === " ") preview(tile);
+        else if (event.key === "Enter" || event.key === "k") toggle(tile, false);
+        else if (event.key.startsWith("Arrow")) move(tile, event.key)?.element.focus();
+        else return;
+        event.preventDefault();
+      },
+    }, image, tile.label, h("span", { class: "caption" }, h("bdi", {}, caption)));
+    tiles.push(tile);
+    observer.observe(tile.element);
+    image.src = thumbnailURL(file, "small");
+    return tile.element;
+  };
+
+  const preview = (tile) => {
+    const image = h("img", { alt: "" });
+    const caption = h("span", { class: "grow path" });
+    const state = h("button", { onclick: () => { toggle(tile, false); show(tile); } });
+    const show = (next) => {
+      if (!next) return;
+      tile = next;
+      image.src = thumbnailURL(tile.file, "large");
+      caption.textContent = `${tile.file.path} (${formatSize(tile.file.size)})`;
+      state.textContent = tile.isKept ? "✓ Keep" : "Remove";
+      state.classList.toggle("primary", tile.isKept);
+    };
+    const dialog = h("dialog", {
+      class: "preview",
+      onclose: () => { dialog.remove(); tile.element.focus(); },
+      onkeydown: (event) => {
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") show(move(tile, event.key));
+        else if (event.key === "k" || event.key === "Enter") { toggle(tile, false); show(tile); }
+        else if (event.key === " ") dialog.close();
+        else return;
+        event.preventDefault();
+      },
+    }, image, h("div", { class: "row" }, caption, state, h("button", { onclick: () => dialog.close() }, "Close")));
+    show(tile);
+    document.body.append(dialog);
+    dialog.showModal();
+  };
+
+  const load = async () => {
+    const current = ++request;
+    const query = isDuplicates()
+      ? `groups?${new URLSearchParams({ type: "photo", offset, limit: groupsPerPage })}`
+      : `photos?${new URLSearchParams({ folder: folder.value, offset, limit: photosPerPage })}`;
+    const page = await api("GET", query);
+    if (current !== request) return;
+    observer.disconnect();
+    tiles = [];
+    lastClicked = null;
+    total = page.total;
+    grid.replaceChildren();
+    grid.classList.toggle("grouped", isDuplicates());
+    if (isDuplicates()) {
+      for (const group of page.groups) {
+        grid.append(h("section", { class: "panel photo-group" }, group.files.map((file, index) =>
+          addTile({ ...file, size: group.size }, group, index === 0, file.path.split("/").slice(-2).join("/")))));
+      }
+    } else {
+      grid.append(...page.photos.map((file) => addTile(file, null, false, nameOf(file))));
+    }
+    if (!tiles.length && offset > 0) { offset = 0; await load(); return; }
+    hint.textContent = isDuplicates()
+      ? "Click the photos to keep. One of each group is already marked. Everything marked “Remove” goes to quarantine."
+      : "Click the photos to keep. All others on the page go to quarantine, even if there is no other copy.";
+    update();
+    window.scrollTo(0, 0);
+  };
+  const restart = () => run(null, () => { offset = 0; return load(); });
+
+  const loadFolders = async () => {
+    const folders = await api("GET", "photos/folders");
+    folder.replaceChildren(...folders.map((path) => h("option", { value: path }, path)));
+  };
+
+  skip.addEventListener("click", () => run(skip, () => {
+    offset += isDuplicates() ? new Set(tiles.map((tile) => tile.group)).size : tiles.length;
+    return load();
+  }).then(update));
+  done.addEventListener("click", () => run(done, async () => {
+    const { groups, photos, keep, removed, withoutKeeper } = plan();
+    if (withoutKeeper && !confirm(`In ${formatCount(withoutKeeper, "group")} no photo is marked to keep. Remove all copies?`)) return;
+    if (!isDuplicates() && photos.length && !keep.length
+      && !confirm(`No photo is marked to keep. Remove all ${photos.length}?`)) return;
+    // Groups where everything stays are remembered as intentional duplicates.
+    for (const group of groups.filter((candidate) => !candidate.remove.length)) await api("PUT", `groups/${group.hash}/keep`);
+    const cleanups = groups.filter((group) => group.remove.length);
+    if (removed.length || keep.length) {
+      await cleanUp({ groups: cleanups, photos, keep }, () => { if (main.contains(grid) && !tiles.length) restart(); });
+    } else {
+      toast("Marked as intentional.");
+    }
+    // What was left alone comes first again, except photos that can't be shown.
+    if (!isDuplicates()) offset += tiles.filter((tile) => tile.isSeen && !tile.hasPreview && !tile.isTouched).length;
+    await load();
+  }).then(update));
+  mode.addEventListener("change", () => run(null, async () => {
+    folder.hidden = isDuplicates();
+    if (!isDuplicates()) await loadFolders();
+    offset = 0;
+    await load();
+  }));
+  folder.addEventListener("change", restart);
+  const resize = () => { grid.style.setProperty("--size", `${size.value}px`); localStorage.setItem("thumbnail-size", size.value); };
+  size.addEventListener("input", resize);
+  resize();
+
+  main.append(
+    h("h1", {}, "Photo review"),
+    h("div", { class: "row" }, mode, folder, h("label", { class: "row" }, "Size", size)),
+    hint,
+    h("p", { class: "muted" }, "Space: large preview · Arrows: move · Enter: keep or remove · Shift+click: several at once"),
+    grid, bar,
+  );
+  restart();
+  return () => { request++; observer.disconnect(); };
+}
