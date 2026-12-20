@@ -1,0 +1,46 @@
+#!/bin/sh
+# Called by DSM with start, stop or status.
+
+DAEMON="${SYNOPKG_PKGDEST:-/var/packages/TidyNAS/target}/bin/tidynas"
+VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/TidyNAS/var}"
+PORT="${SYNOPKG_PKGPORT:-8095}"
+PID_FILE="$VAR_DIR/tidynas.pid"
+LOG_FILE="$VAR_DIR/tidynas.log"
+
+# After a reboot the PID can belong to another program, so check the name too.
+is_running() {
+    [ -s "$PID_FILE" ] || return 1
+    grep -q tidynas "/proc/$(cat "$PID_FILE")/cmdline" 2>/dev/null
+}
+
+start() {
+    is_running && return 0
+    "$DAEMON" -addr ":$PORT" > "$LOG_FILE" 2>&1 < /dev/null &
+    echo $! > "$PID_FILE"
+    sleep 1
+    is_running
+}
+
+stop() {
+    if is_running; then
+        kill "$(cat "$PID_FILE")"
+        tries=0
+        while is_running && [ "$tries" -lt 10 ]; do
+            sleep 1
+            tries=$((tries + 1))
+        done
+        is_running && kill -9 "$(cat "$PID_FILE")"
+    fi
+    rm -f "$PID_FILE"
+}
+
+case "$1" in
+    start) start || exit 1 ;;
+    stop) stop ;;
+    status)
+        is_running && exit 0
+        [ -f "$PID_FILE" ] && exit 1
+        exit 3
+        ;;
+esac
+exit 0

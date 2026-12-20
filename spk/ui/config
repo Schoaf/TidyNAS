@@ -1,0 +1,14 @@
+{
+  ".url": {
+    "com.github.schoaf.tidynas": {
+      "type": "url",
+      "title": "TidyNAS",
+      "desc": "Find duplicates and large files",
+      "icon": "images/icon_{0}.png",
+      "protocol": "http",
+      "port": "8095",
+      "url": "/",
+      "allUsers": false
+    }
+  }
+}
