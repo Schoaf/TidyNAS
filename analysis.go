@@ -27,6 +27,10 @@ type details struct {
 	HasLocation bool      `json:"hasLocation,omitempty"`
 	Sharpness   float64   `json:"sharpness,omitempty"`
 	Duration    float64   `json:"duration,omitempty"` // in seconds
+	Artist      string    `json:"artist,omitempty"`
+	Title       string    `json:"title,omitempty"`
+	Album       string    `json:"album,omitempty"`
+	IsLossless  bool      `json:"isLossless,omitempty"`
 }
 
 type analysisState struct {
@@ -61,6 +65,7 @@ func analysisSteps() []analysisStep {
 		{kindPhoto, "1", nil, readPhoto, groupPhotos},
 		{kindVideo, "1", nil, readVideo, groupVideos},
 		{kindVideo, "1 " + ffmpeg(), (*store).videosForFrames, readFrames, groupVideos},
+		{kindMusic, "1", nil, readMusic, groupMusic},
 	}
 }
 

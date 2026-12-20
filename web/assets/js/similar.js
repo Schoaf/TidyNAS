@@ -21,10 +21,19 @@ const kinds = {
     hint: "The same video in another size, quality or format. Videos of the same length are compared by pictures from inside, or else by their preview and name.",
     hasPictures: true,
   },
+  music: {
+    title: "Same song",
+    hint: "The same artist, title and length in another format or quality. If the album differs, you may want to keep both.",
+  },
 };
 
 /** What to compare: the text, and a number where more is better. Without a number no value is better. */
 const facts = {
+  Artist: ({ details: { artist } }) => artist && [artist],
+  Title: ({ details: { title } }) => title && [title],
+  Album: ({ details: { album } }) => album && [album],
+  Format: ({ path, details: { isLossless } }, kind) => kind === "music"
+    && [`${path.split(".").pop().toUpperCase()}${isLossless ? ", lossless" : ""}`, isLossless ? 1 : 0],
   Resolution: ({ details: { width, height } }) => width && [`${width} × ${height}`, width * height],
   Size: ({ size }) => [formatSize(size), size],
   Length: ({ details: { duration } }) => duration && [formatDuration(duration)],

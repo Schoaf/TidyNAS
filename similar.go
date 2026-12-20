@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"math"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -222,8 +223,14 @@ var (
 	largestFile = criterion{"largest file", more(func(file analyzedFile) int64 { return file.size })}
 
 	criteria = map[string]ranking{
-		kindPhoto:  {{"raw photo", yes(func(file analyzedFile) bool { return isRaw(file.path) })}, mostPixels, mostDetails, largestFile},
-		kindVideo:  {mostPixels, largestFile},
+		kindPhoto: {{"raw photo", yes(func(file analyzedFile) bool { return isRaw(file.path) })}, mostPixels, mostDetails, largestFile},
+		kindVideo: {mostPixels, largestFile},
+		kindMusic: {
+			{"lossless", yes(func(file analyzedFile) bool { return file.IsLossless })},
+			{"highest bitrate", more(func(file analyzedFile) float64 { return math.Round(float64(file.size) / max(1, file.Duration) / 1000) })},
+			{"has an album", yes(func(file analyzedFile) bool { return file.Album != "" })},
+			largestFile,
+		},
 		kindSeries: {{"sharpest photo", more(func(file analyzedFile) float64 { return file.Sharpness })}, mostPixels, largestFile},
 	}
 )
