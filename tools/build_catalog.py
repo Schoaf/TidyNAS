@@ -39,6 +39,7 @@ def catalog_entry(package, base_url):
         "qinst": True,
         "qstart": True,
         "qupgrade": True,
+        "silent_upgrade": info["silent_upgrade"] == "yes",
         "deppkgs": None,
         "conflictpkgs": None,
         "start": True,

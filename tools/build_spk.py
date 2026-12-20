@@ -86,6 +86,7 @@ def build_info(platforms, version):
         "arch": platforms,
         "maintainer": "Schoaf",
         "maintainer_url": "https://github.com/Schoaf/TidyNAS",
+        "silent_upgrade": "yes",  # DSM only updates automatically with this
         "dsmuidir": "ui",
         "dsmappname": "SYNO.SDS.TidyNAS.Application",
     }
