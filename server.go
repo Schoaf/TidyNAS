@@ -10,13 +10,14 @@ import (
 )
 
 type app struct {
-	auth    *auth
-	volumes string
-	store   *store
-	groups  *groupIndex
-	scanner *scanner
-	cleaner *cleaner
-	thumbs  *thumbnailer
+	auth     *auth
+	volumes  string
+	store    *store
+	groups   *groupIndex
+	scanner  *scanner
+	cleaner  *cleaner
+	thumbs   *thumbnailer
+	analyzer *analyzer
 
 	// Scanning and cleaning up at the same time would mix up the index.
 	starting sync.Mutex
@@ -28,7 +29,8 @@ func newApp(volumes, dataFolder string) (*app, error) {
 		return nil, err
 	}
 	a := &app{auth: newAuth(), volumes: volumes, store: store, groups: &groupIndex{store: store}}
-	a.scanner, err = newScanner(store, a.groups.invalidate)
+	a.analyzer = &analyzer{store: store}
+	a.scanner, err = newScanner(store, a.afterScan)
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
@@ -38,13 +40,25 @@ func newApp(volumes, dataFolder string) (*app, error) {
 	}
 	a.thumbs = newThumbnailer(store, dataFolder)
 	go a.thumbs.trim(maxThumbnailCache)
+	// Continue where the package was stopped.
+	if a.scanner.current().Result == "done" {
+		a.analyzer.start()
+	}
 	return a, nil
 }
 
 func (a *app) close() error {
 	a.scanner.stop()
+	a.analyzer.stop()
 	a.cleaner.stop()
 	return a.store.Close()
+}
+
+func (a *app) afterScan() {
+	a.groups.invalidate()
+	if a.scanner.current().Result == "done" {
+		a.analyzer.start()
+	}
 }
 
 // userError is an error whose text is meant for the person using the app.
@@ -76,6 +90,12 @@ func (a *app) handler() http.Handler {
 	private("GET /api/clusters", a.listClusters)
 	private("PUT /api/groups/{hash}/keep", a.keepGroup)
 	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
+	private("GET /api/analysis", func(*http.Request) (any, error) { return a.analyzer.current(), nil })
+	private("POST /api/analysis", func(*http.Request) (any, error) { return nil, a.startAnalysis() })
+	private("DELETE /api/analysis", func(*http.Request) (any, error) { a.analyzer.stop(); return nil, nil })
+	private("GET /api/similar", a.listSimilar)
+	private("POST /api/similar/keep", a.keepSimilar)
+	private("DELETE /api/similar/keep/{id}", a.forgetSimilar)
 	private("GET /api/photos", a.listPhotos)
 	private("GET /api/photos/folders", func(*http.Request) (any, error) { return a.store.photoFolders() })
 	mux.Handle("GET /api/thumbnail", a.auth.require(a.thumbs))

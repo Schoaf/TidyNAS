@@ -67,6 +67,28 @@ var migrations = []string{`
 		is_settled INTEGER NOT NULL
 	);
 	CREATE INDEX moves_batch ON moves (batch);
+`, `
+	-- What was read from the content of a file. It counts only for the same version of the file.
+	CREATE TABLE details (
+		path TEXT PRIMARY KEY,
+		version TEXT NOT NULL,
+		maker TEXT NOT NULL,
+		data TEXT NOT NULL,
+		prints BLOB NOT NULL
+	);
+	CREATE TABLE similar (
+		kind TEXT NOT NULL,
+		number INTEGER NOT NULL,
+		path TEXT NOT NULL,
+		PRIMARY KEY (kind, number, path)
+	) WITHOUT ROWID;
+	CREATE TABLE similar_kept (
+		id INTEGER PRIMARY KEY,
+		versions TEXT NOT NULL,
+		paths TEXT NOT NULL,
+		created INTEGER NOT NULL,
+		batch TEXT NOT NULL
+	);
 `}
 
 type store struct{ *sql.DB }

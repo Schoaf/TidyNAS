@@ -61,6 +61,7 @@ func (a *app) startScan() error {
 			folders = append(folders, share.Path)
 		}
 	}
+	a.analyzer.stop() // it starts again after the scan
 	return a.scanner.start(folders)
 }
 

@@ -1,0 +1,201 @@
+// Files that resemble each other without being identical. Nothing is selected for removal in advance.
+import { cleanUp } from "./cleanup.js";
+import { scanPanel } from "./scan.js";
+import { api, formatCount, formatSize, h, run, thumbnailURL, toast } from "./ui.js";
+
+export const similar = { title: "Similar", render };
+
+const kinds = {
+  photo: {
+    title: "Same photo",
+    hint: "The same picture in another size, quality or format, for example from a messenger, or with small changes.",
+    hasPictures: true,
+  },
+  series: {
+    title: "Photo series",
+    hint: "Photos that were taken within seconds and look alike. The suggestion is only the sharpest one, so look at faces yourself.",
+    hasPictures: true,
+  },
+};
+
+/** What to compare: the text, and a number where more is better. Without a number no value is better. */
+const facts = {
+  Resolution: ({ details: { width, height } }) => width && [`${width} × ${height}`, width * height],
+  Size: ({ size }) => [formatSize(size), size],
+  Sharpness: ({ details: { sharpness } }, kind) => kind === "series" && sharpness > 0 && [String(sharpness), sharpness],
+  Taken: ({ details: { taken } }) => taken && [new Date(taken).toLocaleString(undefined, { timeZone: "UTC" })],
+  Camera: ({ details: { camera } }) => camera && [camera],
+  Location: ({ details: { hasLocation } }) => hasLocation && ["yes"],
+  "File date": ({ modified }) => [new Date(modified).toLocaleString()],
+};
+
+const nameOf = (file) => file.path.split("/").pop();
+const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/") + 1);
+
+function render(main) {
+  const kind = h("select", { "aria-label": "Kind" }, Object.entries(kinds).map(([value, { title }]) => h("option", { value }, title)));
+  const folder = h("select", { "aria-label": "Folder" }, h("option", { value: "" }, "All folders"));
+  const text = h("input", { type: "search", placeholder: "Name or folder", "aria-label": "Name or folder" });
+  const hint = h("p", { class: "muted" });
+  const summary = h("p", { class: "muted" });
+  const list = h("div");
+  const more = h("button", { hidden: true }, "Show more");
+  let request = 0;
+
+  const load = async (isMore) => {
+    const current = ++request;
+    const query = new URLSearchParams({ kind: kind.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: 20 });
+    const page = await api("GET", `similar?${query}`);
+    if (current !== request) return;
+    if (!isMore) list.replaceChildren();
+    list.append(...page.groups.map((group) => groupPanel(group, reload)));
+    more.hidden = list.children.length >= page.total;
+    hint.textContent = kinds[kind.value].hint;
+    summary.textContent = page.total
+      ? `${formatCount(page.total, "group")}, up to ${formatSize(page.reclaimable)} could be freed. Green is the same in all files, yellow differs, bold is the best value.`
+      : "Nothing to show.";
+  };
+  const reload = () => run(null, () => load(false));
+  let timer;
+  text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
+  kind.addEventListener("change", reload);
+  folder.addEventListener("change", reload);
+  more.addEventListener("click", () => run(more, () => load(true)));
+
+  const scan = scanPanel(() => analysis.refresh());
+  const analysis = analysisPanel(reload);
+  main.append(h("h1", {}, "Similar files"), scan.element, analysis.element, h("div", { class: "row" }, kind, folder, text), hint, summary, list, more);
+  run(null, async () => {
+    const shares = await api("GET", "shares");
+    folder.append(...shares.filter((share) => share.isSelected).map((share) => h("option", { value: share.path }, share.name)));
+  });
+  reload();
+  return () => { request++; scan.stop(); analysis.stop(); clearTimeout(timer); };
+}
+
+/** Shows how far the files are compared. This goes on after a scan and can be interrupted. */
+function analysisPanel(onFinished) {
+  const text = h("div", { class: "grow", role: "status" });
+  const bar = h("progress", { "aria-label": "Progress" });
+  const button = h("button");
+  const element = h("div", { class: "panel row", hidden: true }, text, bar, button);
+  let timer;
+  let wasRunning = false;
+  let isStopped = false;
+  const refresh = async () => {
+    clearTimeout(timer);
+    const state = await api("GET", "analysis");
+    if (isStopped) return;
+    element.hidden = !state.isRunning && state.result !== "stopped" && state.result !== "failed";
+    const counts = `${state.done.toLocaleString("en")} of ${state.total.toLocaleString("en")}`;
+    text.textContent = state.isRunning
+      ? `Looking into ${state.kind || "file"} files… ${counts}. The first time can take hours. You can already clean up.`
+      : state.result === "failed" ? "Looking for similar files failed. The log of the package has the details."
+        : "Looking for similar files was stopped. It continues where it was.";
+    bar.hidden = !state.isRunning;
+    bar.max = state.total || 1;
+    bar.value = state.done;
+    button.textContent = state.isRunning ? "Stop" : "Continue";
+    button.onclick = () => run(button, async () => { await api(state.isRunning ? "DELETE" : "POST", "analysis"); wasRunning = true; await refresh(); });
+    if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 2000);
+    if (wasRunning && !state.isRunning) onFinished();
+    wasRunning = state.isRunning;
+  };
+  run(null, refresh);
+  return { element, refresh: () => run(null, async () => { wasRunning = true; await refresh(); }), stop: () => { isStopped = true; clearTimeout(timer); } };
+}
+
+const refOf = ({ path, version }) => ({ path, version });
+
+function groupPanel(group, reload) {
+  const { files, keepReason } = group;
+  const { hasPictures } = kinds[group.kind];
+  const boxes = files.map((file) => h("input", { type: "checkbox", checked: true, "aria-label": `Keep ${file.path}`, onchange: () => update() }));
+  const split = () => ({ keep: files.filter((_, index) => boxes[index].checked), removed: files.filter((_, index) => !boxes[index].checked) });
+
+  const suggested = h("button", { onclick: () => { boxes.forEach((box, index) => { box.checked = index === 0; }); update(); } }, "Keep only the suggested one");
+  const keepAll = h("button", {
+    title: "Hide this group until another similar file turns up.",
+    onclick: () => run(keepAll, async () => {
+      const { id } = await api("POST", "similar/keep", files.map(refOf));
+      panel.remove();
+      toast("All files stay.", { action: "Undo", onAction: () => run(null, async () => { await api("DELETE", `similar/keep/${id}`); reload(); }) });
+    }),
+  }, "Keep all");
+  const remove = h("button", {
+    class: "primary",
+    onclick: () => run(remove, async () => {
+      const { keep, removed } = split();
+      await cleanUp({ similar: [{ keep: keep.map(refOf), remove: removed.map(refOf) }] }, reload);
+      panel.remove();
+    }).then(update),
+  });
+  const update = () => {
+    const { keep, removed } = split();
+    const bytes = removed.reduce((sum, file) => sum + file.size, 0);
+    remove.textContent = removed.length ? `Remove ${removed.length} (${formatSize(bytes)})` : "Remove 0";
+    remove.disabled = !removed.length || !keep.length;
+    cards.forEach((card, index) => card.classList.toggle("removed", !boxes[index].checked));
+  };
+
+  const table = compareFacts(files, group.kind);
+  const cards = files.map((file, index) => h("div", { class: "similar-file" },
+    hasPictures && pictureButton(file, () => showPictures(files, index, boxes, table, update)),
+    h("label", { class: "path" }, boxes[index], " ", h("strong", {}, nameOf(file))),
+    h("div", { class: "muted path" }, folderOf(file)),
+    index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
+    file.copies > 0 && h("span", { class: "badge new", title: "Identical files are listed under Duplicates." }, `+ ${formatCount(file.copies, "identical copy", "identical copies")}`),
+    factList(table, index)));
+  const panel = h("section", { class: "panel" },
+    h("div", { class: "row" }, h("strong", { class: "grow" }, formatCount(files.length, "file")),
+      h("span", { class: "muted" }, `${formatSize(group.reclaimable)} extra`), suggested, keepAll, remove),
+    h("div", { class: "similar-files" }, cards));
+  update();
+  return panel;
+}
+
+/** For each fact, the text per file, whether all are the same, and which ones are the best. */
+function compareFacts(files, kind) {
+  return Object.entries(facts).map(([label, read]) => {
+    const values = files.map((file) => read(file, kind) || null);
+    const texts = values.map((value) => value?.[0] ?? "–");
+    const numbers = values.map((value) => value?.[1]);
+    const isSame = texts.every((value) => value === texts[0]);
+    const best = Math.max(...numbers.map((number) => number ?? -Infinity));
+    return { label, texts, isSame, isBest: numbers.map((number) => !isSame && number !== undefined && number === best), isEmpty: values.every((value) => !value) };
+  }).filter((fact) => !fact.isEmpty);
+}
+
+const factList = (table, index) => h("dl", { class: "facts" }, table.flatMap(({ label, texts, isSame, isBest }) => [
+  h("dt", {}, label),
+  h("dd", {}, h(isBest[index] ? "strong" : "span", { class: `part ${isSame ? "same" : "similar"}` }, texts[index]))]));
+
+function pictureButton(file, onclick) {
+  const placeholder = () => h("span", { class: "placeholder" }, nameOf(file).split(".").pop().toUpperCase());
+  const image = h("img", { alt: "", loading: "lazy", src: thumbnailURL(file, "small"), onerror: () => image.replaceWith(placeholder()) });
+  return h("button", { class: "picture", "aria-label": `Large view of ${nameOf(file)}`, onclick }, image);
+}
+
+/** Flip through the files at the same place, so that small differences stand out. */
+function showPictures(files, index, boxes, table, onChange) {
+  const image = h("img", { alt: "" });
+  const caption = h("div", { class: "grow path" });
+  const show = (next) => {
+    index = (next + files.length) % files.length;
+    image.src = thumbnailURL(files[index], "large");
+    const keep = h("input", { type: "checkbox", checked: boxes[index].checked, onchange: () => { boxes[index].checked = keep.checked; onChange(); dialog.focus(); } });
+    caption.replaceChildren(h("label", {}, keep, ` Keep ${index + 1} of ${files.length}: `, h("strong", {}, files[index].path)), factList(table, index));
+  };
+  const dialog = h("dialog", {
+    class: "preview", tabindex: -1, onclose: () => dialog.remove(),
+    onkeydown: (event) => {
+      if (event.key === "ArrowLeft") show(index - 1);
+      else if (event.key === "ArrowRight") show(index + 1);
+    },
+  }, image, h("div", { class: "row" }, caption, h("button", { onclick: () => show(index - 1) }, "Previous"),
+    h("button", { onclick: () => show(index + 1) }, "Next"), h("button", { onclick: () => dialog.close() }, "Close")));
+  show(index);
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.focus();
+}

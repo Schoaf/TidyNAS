@@ -22,6 +22,7 @@ export function scanPanel(onFinished) {
     button.className = state.isRunning ? "" : "primary";
     button.onclick = () => run(button, async () => {
       await api(state.isRunning ? "DELETE" : "POST", "scan");
+      wasRunning = true; // a short scan can end before the next look
       await refresh();
     });
     if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 1000);

@@ -1,0 +1,241 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"image"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+// details is what TidyNAS reads from the content of a file to compare it with similar ones.
+type details struct {
+	Width       int       `json:"width,omitempty"`
+	Height      int       `json:"height,omitempty"`
+	Taken       time.Time `json:"taken,omitzero"`
+	Camera      string    `json:"camera,omitempty"`
+	HasLocation bool      `json:"hasLocation,omitempty"`
+	Sharpness   float64   `json:"sharpness,omitempty"`
+}
+
+type analysisState struct {
+	IsRunning bool   `json:"isRunning"`
+	Kind      string `json:"kind"`
+	Done      int    `json:"done"`
+	Total     int    `json:"total"`
+	Result    string `json:"result"` // done, stopped, failed
+}
+
+// analyzer looks into the files after a scan. That can take hours, so files can be cleaned up meanwhile.
+type analyzer struct {
+	store *store
+
+	mutex  sync.Mutex
+	state  analysisState
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+// analysisStep reads the details of one type of file, then finds similar ones.
+type analysisStep struct {
+	kind  string
+	maker string // changes when the details have to be read again
+	read  func(context.Context, *os.File, foundFile) (details, []byte, error)
+	group func(context.Context, *store) error
+}
+
+func analysisSteps() []analysisStep {
+	return []analysisStep{{"photo", "1", readPhoto, groupPhotos}}
+}
+
+// regroupAfter is how often the groups are updated while files are still being read.
+const regroupAfter = 30 * time.Minute
+
+func (a *analyzer) current() analysisState {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	return a.state
+}
+
+func (a *analyzer) update(change func(*analysisState)) {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	change(&a.state)
+}
+
+func (a *analyzer) start() {
+	a.mutex.Lock()
+	defer a.mutex.Unlock()
+	if a.state.IsRunning {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.cancel, a.done = cancel, make(chan struct{})
+	a.state = analysisState{IsRunning: true}
+	go func() {
+		defer close(a.done)
+		defer cancel()
+		// As in a scan, the thread ends with this goroutine.
+		runtime.LockOSThread()
+		lowerPriority()
+		err := a.run(ctx)
+		a.update(func(state *analysisState) {
+			state.IsRunning, state.Result = false, "done"
+			if ctx.Err() != nil {
+				state.Result = "stopped"
+			} else if err != nil {
+				log.Printf("analysis: %v", err)
+				state.Result = "failed"
+			}
+		})
+	}()
+}
+
+// stop waits until the current file is finished. What was read so far is kept.
+func (a *analyzer) stop() {
+	a.mutex.Lock()
+	cancel, done := a.cancel, a.done
+	a.mutex.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+func (a *analyzer) run(ctx context.Context) error {
+	if _, err := a.store.Exec("DELETE FROM details WHERE path NOT IN (SELECT path FROM files)"); err != nil {
+		return err
+	}
+	for _, step := range analysisSteps() {
+		files, err := a.store.withoutDetails(step)
+		if err != nil {
+			return err
+		}
+		a.update(func(state *analysisState) { state.Kind, state.Done, state.Total = step.kind, 0, len(files) })
+		grouped := time.Now()
+		for _, file := range files {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err := a.analyze(ctx, step, file); err != nil {
+				return err
+			}
+			a.update(func(state *analysisState) { state.Done++ })
+			if time.Since(grouped) > regroupAfter { // show something before everything is done
+				if err := step.group(ctx, a.store); err != nil {
+					return err
+				}
+				grouped = time.Now()
+			}
+		}
+		if err := step.group(ctx, a.store); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// withoutDetails returns the files that were not read yet, or whose picture was not available.
+func (s *store) withoutDetails(step analysisStep) ([]indexedFile, error) {
+	files, err := s.queryIndexed(`SELECT files.path, files.size, files.mtime, files.hash FROM files
+		LEFT JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
+			AND details.maker = ? AND length(details.prints) > 0
+		WHERE details.path IS NULL ORDER BY files.path`, step.maker)
+	return slices.DeleteFunc(files, func(file indexedFile) bool {
+		return fileType(file.path) != step.kind || isSystemFile(filepath.Base(file.path))
+	}), err
+}
+
+func (a *analyzer) analyze(ctx context.Context, step analysisStep, file indexedFile) error {
+	var data string
+	var prints []byte
+	// An identical file was read already.
+	err := a.store.QueryRow(`SELECT data, prints FROM files JOIN details ON details.path = files.path
+		AND details.version = files.size || '-' || files.mtime AND details.maker = ? AND length(details.prints) > 0
+		WHERE files.hash = ? AND files.hash <> '' LIMIT 1`, step.maker, file.hash).Scan(&data, &prints)
+	if errors.Is(err, sql.ErrNoRows) {
+		var found details
+		found, prints, err = readDetails(ctx, step, file.foundFile)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil && !errors.Is(err, image.ErrFormat) && !errors.Is(err, os.ErrNotExist) {
+			log.Printf("look into %s: %v", file.path, err)
+		}
+		var encoded []byte
+		encoded, err = json.Marshal(found)
+		data = string(encoded)
+	}
+	if err != nil {
+		return err
+	}
+	if prints == nil {
+		prints = []byte{}
+	}
+	_, err = a.store.Exec(`INSERT INTO details (path, version, maker, data, prints) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (path) DO UPDATE SET version = excluded.version, maker = excluded.maker, data = excluded.data, prints = excluded.prints`,
+		file.path, file.version(), step.maker, data, prints)
+	return err
+}
+
+func readDetails(ctx context.Context, step analysisStep, file foundFile) (found details, prints []byte, err error) {
+	// A damaged file must not end the whole package.
+	defer func() {
+		if problem := recover(); problem != nil {
+			log.Printf("look into %s: %v", file.path, problem)
+			found, prints, err = details{}, nil, image.ErrFormat
+		}
+	}()
+	_, err = hashUnchanged(file, func(open *os.File) (string, error) {
+		var err error
+		found, prints, err = step.read(ctx, open, file)
+		return "", err
+	})
+	return found, prints, err
+}
+
+// readPhoto uses the thumbnail of DSM if there is one, because decoding a whole photo is slow.
+func readPhoto(_ context.Context, open *os.File, file foundFile) (details, []byte, error) {
+	start := readStart(open)
+	metadata := readExif(start)
+	found := details{Taken: metadata.taken, Camera: metadata.camera, HasLocation: metadata.hasLocation}
+	if _, err := open.Seek(0, io.SeekStart); err != nil {
+		return found, nil, err
+	}
+	if isRaw(file.path) {
+		// The size in the header of a raw file is often the one of its preview.
+	} else if config, _, err := image.DecodeConfig(open); err == nil {
+		found.Width, found.Height = config.Width, config.Height
+	} else {
+		found.Width, found.Height = heifSize(start)
+	}
+
+	const pixels = 320
+	var picture *image.RGBA
+	var err error
+	if data := synologyThumbnail(file, thumbnailSizes["small"]); data != nil {
+		picture, err = decodeScaled(bytes.NewReader(data), pixels)
+	}
+	if picture == nil {
+		picture, err = decodeScaled(open, pixels)
+	}
+	if err != nil {
+		return found, nil, err
+	}
+	found.Sharpness = sharpness(picture)
+	return found, newPrint(picture), nil
+}
+
+func isRaw(path string) bool {
+	return slices.Contains(strings.Fields(".dng .cr2 .cr3 .nef .arw .orf .rw2 .raf .pef .srw"), strings.ToLower(filepath.Ext(path)))
+}

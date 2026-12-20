@@ -32,10 +32,11 @@ type groupCleanup struct {
 }
 
 type cleanupRequest struct {
-	Groups []groupCleanup `json:"groups"`
-	Photos []fileRef      `json:"photos"` // to remove, without the need for another copy
-	Keep   []fileRef      `json:"keep"`   // looked at and kept, so don't show them again
-	Moves  []moveRequest  `json:"moves"`
+	Groups  []groupCleanup   `json:"groups"`
+	Photos  []fileRef        `json:"photos"` // to remove, without the need for another copy
+	Keep    []fileRef        `json:"keep"`   // looked at and kept, so don't show them again
+	Moves   []moveRequest    `json:"moves"`
+	Similar []similarCleanup `json:"similar"`
 }
 
 type cleanupFailure struct {
@@ -191,6 +192,11 @@ func (c *cleaner) clean(request cleanupRequest) string {
 	for _, move := range request.Moves {
 		job.paths = append(job.paths, move.Path)
 	}
+	for _, group := range request.Similar {
+		for _, file := range group.Remove {
+			job.paths = append(job.paths, file.Path)
+		}
+	}
 	// The batch is only known once the job is queued, so it is read from the result.
 	job.run = func(ctx context.Context, result *cleanupResult) {
 		for _, move := range request.Moves {
@@ -202,6 +208,9 @@ func (c *cleaner) clean(request cleanupRequest) string {
 		}
 		for _, group := range request.Groups {
 			c.cleanGroup(ctx, group, result)
+		}
+		for _, group := range request.Similar {
+			c.cleanSimilar(ctx, group, result)
 		}
 		for _, photo := range request.Photos {
 			file, err := c.store.file(photo)
@@ -449,7 +458,8 @@ func (c *cleaner) restore(filter quarantineFilter, isUndo bool) string {
 			return err
 		}
 		_, err := c.store.Exec("DELETE FROM reviewed WHERE batch = ?", filter.Batch)
-		return err
+		_, keptError := c.store.Exec("DELETE FROM similar_kept WHERE batch = ?", filter.Batch)
+		return errors.Join(err, keptError)
 	}
 	return c.forEach(filter, after, func(item quarantined) error {
 		if err := os.MkdirAll(filepath.Dir(item.Original), 0o755); err != nil {

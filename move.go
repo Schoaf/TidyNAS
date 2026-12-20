@@ -105,8 +105,15 @@ func (c *cleaner) move(ctx context.Context, file indexedFile, target, batch stri
 		if _, err := tx.Exec("DELETE FROM files WHERE path IN (?, ?)", file.path, target); err != nil {
 			return err
 		}
-		_, err := tx.Exec("INSERT INTO files (path, size, mtime, scan, hash) VALUES (?, ?, ?, 0, ?)", target, file.size, file.mtime, file.hash)
-		return err
+		if _, err := tx.Exec("INSERT INTO files (path, size, mtime, scan, hash) VALUES (?, ?, ?, 0, ?)", target, file.size, file.mtime, file.hash); err != nil {
+			return err
+		}
+		for _, table := range []string{"details", "similar"} {
+			if _, err := tx.Exec("UPDATE OR REPLACE "+table+" SET path = ? WHERE path = ?", target, file.path); err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 

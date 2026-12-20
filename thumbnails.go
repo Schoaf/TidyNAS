@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
-	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"image"
@@ -74,14 +73,8 @@ func (t *thumbnailer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (t *thumbnailer) thumbnail(r *http.Request, file foundFile, size thumbnailSize) ([]byte, error) {
-	for _, name := range size.synology {
-		path := filepath.Join(filepath.Dir(file.path), "@eaDir", filepath.Base(file.path), name)
-		// An older thumbnail may show what the file was before.
-		if info, err := os.Stat(path); err == nil && info.ModTime().UnixNano() >= file.mtime {
-			if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
-				return data, nil
-			}
-		}
+	if data := synologyThumbnail(file, size); data != nil {
+		return data, nil
 	}
 
 	key := sha256.Sum256([]byte(size.name + "\x00" + file.version() + "\x00" + file.path))
@@ -110,6 +103,19 @@ func (t *thumbnailer) thumbnail(r *http.Request, file foundFile, size thumbnailS
 		log.Printf("cache thumbnail: %v", err)
 	}
 	return data, nil
+}
+
+func synologyThumbnail(file foundFile, size thumbnailSize) []byte {
+	for _, name := range size.synology {
+		path := filepath.Join(filepath.Dir(file.path), "@eaDir", filepath.Base(file.path), name)
+		// An older thumbnail may show what the file was before.
+		if info, err := os.Stat(path); err == nil && info.ModTime().UnixNano() >= file.mtime {
+			if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+				return data
+			}
+		}
+	}
+	return nil
 }
 
 // writeFile never leaves a half-written file under the final name.
@@ -162,6 +168,20 @@ func (t *thumbnailer) trim(limit int64) {
 }
 
 func makeThumbnail(file io.ReadSeeker, pixels int) ([]byte, error) {
+	picture, err := decodeScaled(file, pixels)
+	if err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	err = jpeg.Encode(&buffer, picture, &jpeg.Options{Quality: 80})
+	return buffer.Bytes(), err
+}
+
+// decodeScaled reads a picture, makes it small and turns it upright.
+func decodeScaled(file io.ReadSeeker, pixels int) (*image.RGBA, error) {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	config, format, err := image.DecodeConfig(file)
 	if err != nil {
 		return nil, err
@@ -175,12 +195,10 @@ func makeThumbnail(file io.ReadSeeker, pixels int) ([]byte, error) {
 	}
 	orientation := 1
 	if format == "jpeg" {
-		start := make([]byte, 128<<10)
 		if _, err := file.Seek(0, io.SeekStart); err != nil {
 			return nil, err
 		}
-		count, _ := io.ReadFull(file, start)
-		orientation = jpegOrientation(start[:count])
+		orientation = readExif(readStart(file)).orientation
 	}
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, err
@@ -197,14 +215,11 @@ func makeThumbnail(file io.ReadSeeker, pixels int) ([]byte, error) {
 	scaled := image.NewRGBA(image.Rect(0, 0, width, height))
 	draw.Draw(scaled, scaled.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
 	draw.BiLinear.Scale(scaled, scaled.Bounds(), source, source.Bounds(), draw.Over, nil)
-
-	var buffer bytes.Buffer
-	err = jpeg.Encode(&buffer, turn(scaled, orientation), &jpeg.Options{Quality: 80})
-	return buffer.Bytes(), err
+	return turn(scaled, orientation), nil
 }
 
 // turn applies an Exif orientation (1 to 8).
-func turn(source *image.RGBA, orientation int) image.Image {
+func turn(source *image.RGBA, orientation int) *image.RGBA {
 	if orientation < 2 || orientation > 8 {
 		return source
 	}
@@ -223,45 +238,4 @@ func turn(source *image.RGBA, orientation int) image.Image {
 		}
 	}
 	return target
-}
-
-// jpegOrientation reads the Exif orientation from the start of a JPEG file, or returns 1.
-func jpegOrientation(data []byte) int {
-	for position := 2; position+4 <= len(data) && data[position] == 0xFF; {
-		marker := data[position+1]
-		length := int(binary.BigEndian.Uint16(data[position+2:]))
-		if marker == 0xDA || length < 2 || position+2+length > len(data) {
-			break
-		}
-		if segment := data[position+4 : position+2+length]; marker == 0xE1 && bytes.HasPrefix(segment, []byte("Exif\x00\x00")) {
-			return tiffOrientation(segment[6:])
-		}
-		position += 2 + length
-	}
-	return 1
-}
-
-func tiffOrientation(data []byte) int {
-	if len(data) < 8 {
-		return 1
-	}
-	var order binary.ByteOrder = binary.LittleEndian
-	if data[0] == 'M' {
-		order = binary.BigEndian
-	}
-	start := int64(order.Uint32(data[4:]))
-	if start+2 > int64(len(data)) {
-		return 1
-	}
-	entries := data[start+2:]
-	for range order.Uint16(data[start:]) {
-		if len(entries) < 12 {
-			break
-		}
-		if order.Uint16(entries) == 0x0112 {
-			return int(order.Uint16(entries[8:]))
-		}
-		entries = entries[12:]
-	}
-	return 1
 }

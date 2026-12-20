@@ -112,3 +112,12 @@ li img.tiny { width: 40px; height: 40px; }
 .copy { display: block; }
 .toast.error { position: relative; padding-right: 2.75rem; }
 .toast .close { position: absolute; top: .3rem; right: .3rem; padding: .1rem .6rem; font-size: 1.2rem; line-height: 1.4; }
+.similar-files { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem; margin-top: .75rem; }
+.similar-file { padding: .5rem; border: 2px solid var(--accent); border-radius: .5rem; }
+.similar-file.removed { border-color: var(--line); }
+.similar-file.removed .picture { opacity: .45; }
+.picture { display: block; width: 100%; padding: 0; margin-bottom: .4rem; border: 0; overflow: hidden; background: light-dark(#e3e8e8, #262e2e); }
+.picture img, .picture .placeholder { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+.facts { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; margin: .4rem 0 0; font-size: .85rem; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }

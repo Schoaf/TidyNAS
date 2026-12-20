@@ -200,5 +200,9 @@ func (a *app) listDecisions(*http.Request) (any, error) {
 		return nil, err
 	}
 	rules, err := a.store.folderRules()
-	return map[string]any{"groups": kept, "rules": rules}, err
+	if err != nil {
+		return nil, err
+	}
+	similar, err := a.store.keptSimilar()
+	return map[string]any{"groups": kept, "rules": rules, "similar": similar}, err
 }
