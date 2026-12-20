@@ -6,7 +6,10 @@ export function scanPanel(onFinished) {
   const text = h("div", { class: "grow", role: "status" });
   const bar = h("progress", { hidden: true, "aria-label": "Scan progress" });
   const button = h("button", { class: "primary" });
-  const element = h("div", { class: "panel row" }, text, bar, button);
+  const summary = h("summary", { title: "Show all steps" });
+  const list = stepList();
+  const details = h("details", { class: "grow", hidden: true }, summary, list.element);
+  const element = h("div", { class: "panel row" }, text, details, bar, button);
   let timer;
   let wasRunning = false;
   let isStopped = false;
@@ -20,12 +23,14 @@ export function scanPanel(onFinished) {
       sizes = new Map();
       shareSizes().then((found) => { sizes = found; }).catch(() => {}); // it works without them
     }
-    bar.hidden = !state.isRunning;
+    text.hidden = state.isRunning;
+    details.hidden = bar.hidden = !state.isRunning;
     if (state.isRunning) {
-      const { text: progress, part } = progressOf(state, sizes ?? new Map());
-      text.textContent = part === undefined ? progress : `${progress} (${Math.floor(part * 100)} %)`;
-      if (part === undefined) bar.removeAttribute("value");
-      else bar.value = part;
+      const index = phases.indexOf(state.phase);
+      const progress = steps[index].progress(state, sizes ?? new Map());
+      summary.textContent = `Step ${index + 1} of ${steps.length}, ${steps[index].name}: ${withPercent(progress)}`;
+      setBar(bar, progress.part);
+      list.update(state, sizes ?? new Map());
     } else {
       sizes = undefined; // ask again in the next scan
       text.textContent = describe(state);
@@ -45,26 +50,65 @@ export function scanPanel(onFinished) {
   return { element, stop: () => { isStopped = true; clearTimeout(timer); } };
 }
 
-/** What to show while a scan runs: the text, and the bar from 0 to 1, or undefined when the end is not known. */
-function progressOf(state, sizes) {
-  if (state.phase === "files") {
-    const isKnown = state.unknownFolders.every((folder) => sizes.has(folder));
-    const total = state.unknownFolders.reduce((sum, folder) => sum + (sizes.get(folder) ?? 0), state.bytesExpected);
-    const found = `${formatCount(state.files, "file")}, ${formatSize(state.bytes)}`;
-    // Folders can have grown since, or DSM counts in another way.
-    if (!isKnown || state.bytes > total) return { text: `Step 1 of 3, looking for files: ${found}` };
-    return { text: `Step 1 of 3, looking for files: ${found} of about ${formatSize(total)}`, part: state.bytes / total };
-  }
-  if (state.phase === "samples") {
-    return {
-      text: `Step 2 of 3, checking files of the same size: ${state.filesSampled.toLocaleString("en")} of ${state.filesToSample.toLocaleString("en")}`,
-      part: state.filesToSample ? state.filesSampled / state.filesToSample : 1,
-    };
-  }
-  return {
-    text: `Step 3 of 3, comparing possible duplicates: ${formatSize(state.bytesRead)} of ${formatSize(state.bytesToRead)} read`,
-    part: state.bytesToRead ? Math.min(1, state.bytesRead / state.bytesToRead) : 1,
+const phases = ["files", "samples", "hashes"];
+
+/**
+ * The steps of a scan. The progress is a text and a part from 0 to 1, which is undefined when the end is not known.
+ */
+const steps = [
+  {
+    name: "Find files",
+    description: "Goes through the chosen folders and notes the name, size and date of each file.",
+    progress(state, sizes) {
+      const isKnown = state.unknownFolders.every((folder) => sizes.has(folder));
+      const total = state.unknownFolders.reduce((sum, folder) => sum + (sizes.get(folder) ?? 0), state.bytesExpected);
+      const found = `${formatCount(state.files, "file")}, ${formatSize(state.bytes)}`;
+      // Folders can have grown since, or DSM counts in another way. Once it is done, only the real size counts.
+      if (!isKnown || state.bytes > total || state.phase !== "files") return { text: found };
+      return { text: `${found} of about ${formatSize(total)}`, part: state.bytes / total };
+    },
+  },
+  {
+    name: "Quick check",
+    description: "Only files of the same size can be identical. Reads the start and the end of those, which rules out most of them.",
+    progress: ({ filesSampled, filesToSample }) => ({
+      text: `${filesSampled.toLocaleString("en")} of ${formatCount(filesToSample, "file")}`, part: filesToSample ? filesSampled / filesToSample : 1,
+    }),
+  },
+  {
+    name: "Full comparison",
+    description: "Reads the remaining files completely and compares their checksums. Files that did not change since the last scan are skipped.",
+    progress: ({ bytesRead, bytesToRead }) => ({
+      text: `${formatSize(bytesRead)} of ${formatSize(bytesToRead)}`, part: bytesToRead ? Math.min(1, bytesRead / bytesToRead) : 1,
+    }),
+  },
+];
+
+const withPercent = ({ text, part }) => (part === undefined ? text : `${text} (${Math.floor(part * 100)} %)`);
+
+function setBar(bar, part) {
+  if (part === undefined) bar.removeAttribute("value");
+  else bar.value = part;
+}
+
+/** The list of all steps, to see what is done and what is still to come. */
+function stepList() {
+  const rows = steps.map(({ name, description }, index) => {
+    const status = h("span", { class: "muted" });
+    const bar = h("progress", { "aria-label": name });
+    const element = h("li", {}, h("div", { class: "grow" }, h("strong", {}, `${index + 1}. ${name}`), h("div", { class: "muted" }, description)), status, bar);
+    return { element, status, bar };
+  });
+  const update = (state, sizes) => {
+    const current = phases.indexOf(state.phase);
+    rows.forEach(({ element, status, bar }, index) => {
+      const progress = steps[index].progress(state, sizes);
+      element.classList.toggle("waiting", index > current);
+      status.textContent = index > current ? "Waiting" : index < current ? `✓ ${progress.text}` : withPercent(progress);
+      setBar(bar, index > current ? 0 : index < current ? 1 : progress.part);
+    });
   };
+  return { element: h("ul", { class: "files steps" }, rows.map((row) => row.element)), update };
 }
 
 function describe(state) {

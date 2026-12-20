@@ -130,3 +130,8 @@ li img.tiny { width: 40px; height: 40px; }
 .space.panel { padding: .25rem 1rem; }
 .space li:first-child { border-top: 0; }
 .panel > progress { width: 14rem; }
+.row:has(> details[open]) { align-items: flex-start; }
+.row:has(> details[open]) > progress { display: none; }
+.steps li > .grow { flex: 1 1 16rem; }
+.steps progress { width: 10rem; }
+.steps .waiting { opacity: .6; }
