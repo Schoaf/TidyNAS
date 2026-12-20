@@ -3,7 +3,7 @@
 
 DAEMON="${SYNOPKG_PKGDEST:-/var/packages/TidyNAS/target}/bin/tidynas"
 VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/TidyNAS/var}"
-PORT="${SYNOPKG_PKGPORT:-8095}"
+PORT="${SYNOPKG_PKGPORT:-28095}"
 PID_FILE="$VAR_DIR/tidynas.pid"
 LOG_FILE="$VAR_DIR/tidynas.log"
 

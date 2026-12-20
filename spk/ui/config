@@ -6,7 +6,7 @@
       "desc": "Find duplicates and large files",
       "icon": "images/icon_{0}.png",
       "protocol": "http",
-      "port": "8095",
+      "port": "28095",
       "url": "/",
       "allUsers": false
     }

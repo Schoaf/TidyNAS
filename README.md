@@ -22,7 +22,7 @@ Requires DSM 7.0 or newer.
 2. In DSM, open **Package Center > Manual Install** and choose the file.
 3. Confirm the warning about the unknown publisher, then open **TidyNAS** from the main menu.
 
-TidyNAS uses port 8095.
+TidyNAS uses port 28095.
 
 ## Build
 

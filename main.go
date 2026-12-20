@@ -39,7 +39,7 @@ func newHandler() http.Handler {
 }
 
 func main() {
-	addr := flag.String("addr", ":8095", "address to listen on")
+	addr := flag.String("addr", ":28095", "address to listen on")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {

@@ -57,7 +57,7 @@ def build_info(arch, version):
         "dsmuidir": "ui",
         "dsmappname": "com.github.schoaf.tidynas",
         "adminprotocol": "http",
-        "adminport": "8095",
+        "adminport": "28095",
         "adminurl": "/",
     }
     return "".join(f'{key}="{value}"\n' for key, value in fields.items()).encode()
