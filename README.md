@@ -29,7 +29,7 @@ Requires DSM 7.0 or newer.
 2. Enter the name `TidyNAS` and the location `https://schoaf.github.io/TidyNAS/index.json`.
 3. Open **Community**, install **TidyNAS** and confirm the warning about the unknown publisher.
 
-Package Center then also offers new versions as updates.
+Package Center then also offers new versions as updates. It can take hours until DSM notices one. **Check for updates** in TidyNAS makes DSM read all your package sources right away.
 
 To install by hand instead, download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases) and use **Manual Install**: `x86_64` for Intel and AMD models such as the DS224+, `armv8` for 64-bit ARM models such as the DS223.
 

@@ -1,4 +1,4 @@
-import { allowAccess } from "./permissions.js";
+import { allowAccess } from "./dsm.js";
 import { scanPanel } from "./scan.js";
 import { api, formatCount, h, run, toast } from "./ui.js";
 

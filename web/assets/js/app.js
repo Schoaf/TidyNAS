@@ -1,9 +1,10 @@
 import { decisions } from "./decisions.js";
+import { compareVersions, newestVersion, openPackageCenter } from "./dsm.js";
 import { duplicates } from "./duplicates.js";
 import { folders } from "./folders.js";
 import { quarantine } from "./quarantine.js";
 import { review } from "./review.js";
-import { api, h } from "./ui.js";
+import { api, h, run, toast } from "./ui.js";
 
 // Each view renders into <main> and may return a function that cleans up after it.
 const views = { duplicates, review, quarantine, decisions, folders };
@@ -11,7 +12,9 @@ const start = "duplicates";
 
 const header = document.querySelector("header");
 const main = document.querySelector("main");
+const update = document.getElementById("update");
 let leave;
+let version;
 
 // In a DSM window, look like the rest of DSM.
 document.documentElement.classList.toggle("in-dsm", window.parent !== window);
@@ -28,7 +31,8 @@ function show() {
 
 async function open() {
   try {
-    await api("GET", "session");
+    ({ version } = await api("GET", "session"));
+    update.title = `Installed: ${version}`;
     header.hidden = false;
     show();
   } catch (error) {
@@ -44,6 +48,19 @@ function showProblem(message) {
     h("button", { class: "primary", onclick: open }, "Try again")));
 }
 
+update.addEventListener("click", () => run(update, async () => {
+  const newest = await newestVersion();
+  if (!newest) {
+    toast("DSM does not find TidyNAS in your package sources. Add its source in Package Center > Settings.", { isError: true });
+  } else if (compareVersions(newest, version) <= 0) {
+    toast(`TidyNAS ${version} is up to date.`);
+  } else {
+    toast(`TidyNAS ${newest} is available, ${version} is installed.`, {
+      action: "Open Package Center",
+      onAction: () => { if (!openPackageCenter()) toast("Open Package Center in DSM to install the update."); },
+    });
+  }
+}));
 window.addEventListener("hashchange", show);
 window.addEventListener("signed-out", () => { if (!header.hidden) showProblem("Your DSM session has ended. Please sign in to DSM again."); });
 open();
