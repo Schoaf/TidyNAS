@@ -11,7 +11,7 @@ A cleanup tool for Synology NAS: find duplicates, review them quickly, and remem
 - **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
 - **Comparison at a glance:** green, yellow and red show whether name, folder and date of the copies are the same, similar or different, and which part of the path differs
 - **Suggested file to keep**, with the reason. A copy that was sorted into a folder of its own beats one in a general, backup or upload folder
-- **Similar photos:** finds the same picture in another size, quality or format, such as messenger copies, and series of photos taken within seconds. Compare resolution, size and metadata side by side and flip through large previews. Nothing is selected for removal in advance
+- **Similar photos:** finds the same picture in another size, quality or format, such as messenger copies, and series of photos taken within seconds. Compare resolution, size and metadata, and look at the pictures large and side by side, also at full size, where they move together. Nothing is selected for removal in advance
 - **Similar videos:** finds the same video in another resolution, quality or format by its length and by pictures from inside. This needs FFmpeg, for example the package from [SynoCommunity](https://synocommunity.com/). Without it, TidyNAS compares the preview that DSM made and the name
 - **Similar music:** finds the same song in another format or bitrate by artist, title and length
 - **Disk space:** see which folders and files take up the most space, step into them, and move what you don't need to the quarantine

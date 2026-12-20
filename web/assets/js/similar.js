@@ -202,26 +202,66 @@ function pictureButton(file, onclick) {
   return h("button", { class: "picture", "aria-label": `Large view of ${nameOf(file)}`, onclick }, image);
 }
 
-/** Flip through the files at the same place, so that small differences stand out. */
+/**
+ * All files of a group side by side and large. A click on a picture shows all of them in full size at the same spot,
+ * the smaller ones enlarged to the largest,
+ * and they scroll together, so that small differences stand out.
+ */
 function showPictures(files, index, boxes, table, onChange) {
-  const image = h("img", { alt: "" });
-  const caption = h("div", { class: "grow path" });
-  const show = (next) => {
-    index = (next + files.length) % files.length;
-    image.src = thumbnailURL(files[index], "large");
-    const keep = h("input", { type: "checkbox", checked: boxes[index].checked, onchange: () => { boxes[index].checked = keep.checked; onChange(); dialog.focus(); } });
-    caption.replaceChildren(h("label", {}, keep, ` Keep ${index + 1} of ${files.length}: `, h("strong", {}, files[index].path), " ", fileStationLink(files[index].path)), factList(table, index));
+  const frames = [];
+  let isZoomed = false;
+  let isSyncing = false;
+  const zoom = h("button", {}, "Full size");
+  const setZoom = (zoomed, part = { x: 0.5, y: 0.5 }) => {
+    isZoomed = zoomed;
+    dialog.classList.toggle("zoomed", zoomed);
+    zoom.textContent = zoomed ? "Fit to window" : "Full size";
+    const width = Math.max(...frames.map((frame) => frame.firstChild.naturalWidth));
+    for (const frame of frames) frame.firstChild.style.width = zoomed && width ? `${width}px` : "";
+    if (!zoomed) return;
+    isSyncing = true;
+    for (const frame of frames) {
+      frame.scrollLeft = part.x * frame.scrollWidth - frame.clientWidth / 2;
+      frame.scrollTop = part.y * frame.scrollHeight - frame.clientHeight / 2;
+    }
+    requestAnimationFrame(() => { isSyncing = false; });
   };
-  const dialog = h("dialog", {
-    class: "preview", tabindex: -1, onclose: () => dialog.remove(),
-    onkeydown: (event) => {
-      if (event.key === "ArrowLeft") show(index - 1);
-      else if (event.key === "ArrowRight") show(index + 1);
-    },
-  }, image, h("div", { class: "row" }, caption, h("button", { onclick: () => show(index - 1) }, "Previous"),
-    h("button", { onclick: () => show(index + 1) }, "Next"), h("button", { onclick: () => dialog.close() }, "Close")));
-  show(index);
+  const follow = (source) => {
+    if (isSyncing || !isZoomed) return;
+    isSyncing = true;
+    const x = source.scrollLeft / Math.max(1, source.scrollWidth - source.clientWidth);
+    const y = source.scrollTop / Math.max(1, source.scrollHeight - source.clientHeight);
+    for (const frame of frames.filter((other) => other !== source)) {
+      frame.scrollLeft = x * (frame.scrollWidth - frame.clientWidth);
+      frame.scrollTop = y * (frame.scrollHeight - frame.clientHeight);
+    }
+    requestAnimationFrame(() => { isSyncing = false; });
+  };
+  const sides = files.map((file, position) => {
+    const image = h("img", {
+      alt: "", src: thumbnailURL(file, "large"),
+      onclick: (event) => {
+        const box = image.getBoundingClientRect();
+        setZoom(!isZoomed, { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height });
+      },
+    });
+    const frame = h("div", { class: "frame", onscroll: () => follow(frame) }, image);
+    frames.push(frame);
+    const keep = h("input", { type: "checkbox", checked: boxes[position].checked, onchange: () => { boxes[position].checked = keep.checked; onChange(); side.classList.toggle("removed", !keep.checked); } });
+    const side = h("div", { class: `side${position === index ? " current" : ""}${keep.checked ? "" : " removed"}` }, frame,
+      h("div", { class: "about" },
+        h("label", { class: "path" }, keep, ` Keep ${position + 1}: `, h("strong", {}, nameOf(file))),
+        h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
+        factList(table, position)));
+    return side;
+  });
+  zoom.addEventListener("click", () => setZoom(!isZoomed));
+  const dialog = h("dialog", { class: "preview side-by-side", tabindex: -1, onclose: () => dialog.remove() },
+    h("div", { class: "sides" }, sides),
+    h("div", { class: "row" }, h("span", { class: "grow muted" }, "Click a picture to see all at full size at that spot. They move together."),
+      zoom, h("button", { onclick: () => dialog.close() }, "Close")));
   document.body.append(dialog);
   dialog.showModal();
   dialog.focus();
+  sides[index].scrollIntoView({ inline: "nearest" });
 }
