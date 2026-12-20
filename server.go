@@ -90,7 +90,12 @@ func (a *app) handler() http.Handler {
 	private("GET /api/clusters", a.listClusters)
 	private("PUT /api/groups/{hash}/keep", a.keepGroup)
 	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
-	private("GET /api/analysis", func(*http.Request) (any, error) { return a.analyzer.current(), nil })
+	private("GET /api/analysis", func(*http.Request) (any, error) {
+		return struct {
+			analysisState
+			HasFFmpeg bool `json:"hasFFmpeg"`
+		}{a.analyzer.current(), ffmpeg() != ""}, nil
+	})
 	private("POST /api/analysis", func(*http.Request) (any, error) { return nil, a.startAnalysis() })
 	private("DELETE /api/analysis", func(*http.Request) (any, error) { a.analyzer.stop(); return nil, nil })
 	private("GET /api/similar", a.listSimilar)

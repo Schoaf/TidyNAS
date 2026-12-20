@@ -26,6 +26,7 @@ type details struct {
 	Camera      string    `json:"camera,omitempty"`
 	HasLocation bool      `json:"hasLocation,omitempty"`
 	Sharpness   float64   `json:"sharpness,omitempty"`
+	Duration    float64   `json:"duration,omitempty"` // in seconds
 }
 
 type analysisState struct {
@@ -49,13 +50,18 @@ type analyzer struct {
 // analysisStep reads the details of one type of file, then finds similar ones.
 type analysisStep struct {
 	kind  string
-	maker string // changes when the details have to be read again
+	maker string                                              // changes when the details have to be read again
+	files func(s *store, maker string) ([]indexedFile, error) // nil: all that were not read yet
 	read  func(context.Context, *os.File, foundFile) (details, []byte, error)
 	group func(context.Context, *store) error
 }
 
 func analysisSteps() []analysisStep {
-	return []analysisStep{{"photo", "1", readPhoto, groupPhotos}}
+	return []analysisStep{
+		{kindPhoto, "1", nil, readPhoto, groupPhotos},
+		{kindVideo, "1", nil, readVideo, groupVideos},
+		{kindVideo, "1 " + ffmpeg(), (*store).videosForFrames, readFrames, groupVideos},
+	}
 }
 
 // regroupAfter is how often the groups are updated while files are still being read.
@@ -117,7 +123,13 @@ func (a *analyzer) run(ctx context.Context) error {
 		return err
 	}
 	for _, step := range analysisSteps() {
-		files, err := a.store.withoutDetails(step)
+		var files []indexedFile
+		var err error
+		if step.files == nil {
+			files, err = a.store.withoutDetails(step)
+		} else {
+			files, err = step.files(a.store, step.maker)
+		}
 		if err != nil {
 			return err
 		}
@@ -149,8 +161,8 @@ func (a *analyzer) run(ctx context.Context) error {
 func (s *store) withoutDetails(step analysisStep) ([]indexedFile, error) {
 	files, err := s.queryIndexed(`SELECT files.path, files.size, files.mtime, files.hash FROM files
 		LEFT JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
-			AND details.maker = ? AND length(details.prints) > 0
-		WHERE details.path IS NULL ORDER BY files.path`, step.maker)
+			AND (details.maker = ? OR details.maker LIKE ? || ' %') AND length(details.prints) > 0
+		WHERE details.path IS NULL ORDER BY files.path`, step.maker, step.maker)
 	return slices.DeleteFunc(files, func(file indexedFile) bool {
 		return fileType(file.path) != step.kind || isSystemFile(filepath.Base(file.path))
 	}), err
@@ -169,7 +181,7 @@ func (a *analyzer) analyze(ctx context.Context, step analysisStep, file indexedF
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil && !errors.Is(err, image.ErrFormat) && !errors.Is(err, os.ErrNotExist) {
+		if err != nil && !errors.Is(err, image.ErrFormat) && !errors.Is(err, errNoHeader) && !errors.Is(err, os.ErrNotExist) {
 			log.Printf("look into %s: %v", file.path, err)
 		}
 		var encoded []byte

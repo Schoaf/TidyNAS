@@ -62,7 +62,7 @@ func (t *thumbnailer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := t.thumbnail(r, file.foundFile, size)
 	if err != nil {
-		if !errors.Is(err, image.ErrFormat) && r.Context().Err() == nil {
+		if !errors.Is(err, image.ErrFormat) && !errors.Is(err, errNoHeader) && r.Context().Err() == nil {
 			log.Printf("thumbnail of %s: %v", file.path, err)
 		}
 		http.NotFound(w, r)
@@ -93,7 +93,11 @@ func (t *thumbnailer) thumbnail(r *http.Request, file foundFile, size thumbnailS
 	var data []byte
 	_, err := hashUnchanged(file, func(open *os.File) (string, error) {
 		var err error
-		data, err = makeThumbnail(open, size.pixels)
+		if fileType(file.path) == kindVideo {
+			data, err = videoThumbnail(r.Context(), open, file, size.pixels)
+		} else {
+			data, err = makeThumbnail(open, size.pixels)
+		}
 		return "", err
 	})
 	if err != nil {

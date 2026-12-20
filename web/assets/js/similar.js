@@ -16,18 +16,31 @@ const kinds = {
     hint: "Photos that were taken within seconds and look alike. The suggestion is only the sharpest one, so look at faces yourself.",
     hasPictures: true,
   },
+  video: {
+    title: "Same video",
+    hint: "The same video in another size, quality or format. Videos of the same length are compared by pictures from inside, or else by their preview and name.",
+    hasPictures: true,
+  },
 };
 
 /** What to compare: the text, and a number where more is better. Without a number no value is better. */
 const facts = {
   Resolution: ({ details: { width, height } }) => width && [`${width} × ${height}`, width * height],
   Size: ({ size }) => [formatSize(size), size],
+  Length: ({ details: { duration } }) => duration && [formatDuration(duration)],
+  Bitrate: ({ size, details: { duration } }) => duration && [`${formatSize(size / duration * 8).replace("B", "bit")}/s`, size / duration],
   Sharpness: ({ details: { sharpness } }, kind) => kind === "series" && sharpness > 0 && [String(sharpness), sharpness],
   Taken: ({ details: { taken } }) => taken && [new Date(taken).toLocaleString(undefined, { timeZone: "UTC" })],
   Camera: ({ details: { camera } }) => camera && [camera],
   Location: ({ details: { hasLocation } }) => hasLocation && ["yes"],
   "File date": ({ modified }) => [new Date(modified).toLocaleString()],
 };
+
+function formatDuration(seconds) {
+  const whole = Math.round(seconds);
+  const parts = [Math.floor(whole / 3600), Math.floor(whole / 60) % 60, whole % 60];
+  return (parts[0] ? parts : parts.slice(1)).map((part, index) => (index ? String(part).padStart(2, "0") : part)).join(":");
+}
 
 const nameOf = (file) => file.path.split("/").pop();
 const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/") + 1);
@@ -50,7 +63,8 @@ function render(main) {
     if (!isMore) list.replaceChildren();
     list.append(...page.groups.map((group) => groupPanel(group, reload)));
     more.hidden = list.children.length >= page.total;
-    hint.textContent = kinds[kind.value].hint;
+    hint.textContent = kinds[kind.value].hint + (kind.value === "video" && !analysis.hasFFmpeg()
+      ? " FFmpeg was not found on this NAS. To compare pictures from inside videos, install the package FFmpeg from SynoCommunity and scan again." : "");
     summary.textContent = page.total
       ? `${formatCount(page.total, "group")}, up to ${formatSize(page.reclaimable)} could be freed. Green is the same in all files, yellow differs, bold is the best value.`
       : "Nothing to show.";
@@ -82,10 +96,12 @@ function analysisPanel(onFinished) {
   let timer;
   let wasRunning = false;
   let isStopped = false;
+  let hasFFmpeg = true;
   const refresh = async () => {
     clearTimeout(timer);
     const state = await api("GET", "analysis");
     if (isStopped) return;
+    hasFFmpeg = state.hasFFmpeg;
     element.hidden = !state.isRunning && state.result !== "stopped" && state.result !== "failed";
     const counts = `${state.done.toLocaleString("en")} of ${state.total.toLocaleString("en")}`;
     text.textContent = state.isRunning
@@ -102,7 +118,7 @@ function analysisPanel(onFinished) {
     wasRunning = state.isRunning;
   };
   run(null, refresh);
-  return { element, refresh: () => run(null, async () => { wasRunning = true; await refresh(); }), stop: () => { isStopped = true; clearTimeout(timer); } };
+  return { element, hasFFmpeg: () => hasFFmpeg, refresh: () => run(null, async () => { wasRunning = true; await refresh(); }), stop: () => { isStopped = true; clearTimeout(timer); } };
 }
 
 const refOf = ({ path, version }) => ({ path, version });

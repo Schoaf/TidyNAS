@@ -23,12 +23,15 @@ const (
 type analyzedFile struct {
 	indexedFile
 	details
-	prints picturePrint
+	maker  string
+	prints []byte
 }
+
+func (f analyzedFile) picture() picturePrint { return f.prints }
 
 // analyzed returns all files of a type that have details.
 func (s *store) analyzed(kind string) ([]analyzedFile, error) {
-	rows, err := s.Query(`SELECT files.path, files.size, files.mtime, files.hash, data, prints FROM files
+	rows, err := s.Query(`SELECT files.path, files.size, files.mtime, files.hash, data, maker, prints FROM files
 		JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime ORDER BY files.path`)
 	if err != nil {
 		return nil, err
@@ -38,7 +41,7 @@ func (s *store) analyzed(kind string) ([]analyzedFile, error) {
 	for rows.Next() {
 		var file analyzedFile
 		var data, prints sql.RawBytes
-		if err := rows.Scan(&file.path, &file.size, &file.mtime, &file.hash, &data, &prints); err != nil {
+		if err := rows.Scan(&file.path, &file.size, &file.mtime, &file.hash, &data, &file.maker, &prints); err != nil {
 			return nil, err
 		}
 		if fileType(file.path) != kind {
@@ -47,7 +50,7 @@ func (s *store) analyzed(kind string) ([]analyzedFile, error) {
 		if err := json.Unmarshal(data, &file.details); err != nil {
 			return nil, err
 		}
-		file.prints = picturePrint(slices.Clone(prints))
+		file.prints = slices.Clone([]byte(prints))
 		files = append(files, file)
 	}
 	return files, rows.Err()
@@ -85,7 +88,7 @@ func groupPhotos(ctx context.Context, s *store) error {
 		return err
 	}
 	photos = slices.DeleteFunc(photos, func(file analyzedFile) bool {
-		return len(file.prints) != printBytes || file.prints.contrast() < minContrast
+		return len(file.prints) != printBytes || file.picture().contrast() < minContrast
 	})
 	same, rest, err := samePictures(ctx, photos)
 	if err != nil {
@@ -104,7 +107,7 @@ func samePictures(ctx context.Context, photos []analyzedFile) (groups [][]analyz
 	slices.SortStableFunc(photos, criteria[kindPhoto].compare)
 	keys := make([]key, len(photos))
 	for index, photo := range photos {
-		keys[index] = photo.prints.key()
+		keys[index] = photo.picture().key()
 	}
 	index := newKeyIndex(keys)
 	isGrouped := make([]bool, len(photos))
@@ -137,7 +140,7 @@ func samePictures(ctx context.Context, photos []analyzedFile) (groups [][]analyz
 }
 
 func isSamePicture(a, b analyzedFile) bool {
-	return a.prints.likeness(b.prints) >= minLikeness && a.prints.colorDifference(b.prints) <= maxColorDistance && !isRawPair(a, b) &&
+	return a.picture().likeness(b.picture()) >= minLikeness && a.picture().colorDifference(b.picture()) <= maxColorDistance && !isRawPair(a, b) &&
 		!isOtherMoment(a, b)
 }
 
@@ -169,7 +172,7 @@ func photoSeries(photos []analyzedFile) [][]analyzedFile {
 		end := start + 1
 		for end < len(photos) && photos[end].Camera == photos[start].Camera &&
 			photos[end].Taken.Sub(photos[end-1].Taken) <= maxSeriesPause &&
-			photos[end].prints.likeness(photos[end-1].prints) >= minSeriesLikeness && !isRawPair(photos[end], photos[end-1]) {
+			photos[end].picture().likeness(photos[end-1].picture()) >= minSeriesLikeness && !isRawPair(photos[end], photos[end-1]) {
 			end++
 		}
 		if end-start > 1 {
@@ -220,6 +223,7 @@ var (
 
 	criteria = map[string]ranking{
 		kindPhoto:  {{"raw photo", yes(func(file analyzedFile) bool { return isRaw(file.path) })}, mostPixels, mostDetails, largestFile},
+		kindVideo:  {mostPixels, largestFile},
 		kindSeries: {{"sharpest photo", more(func(file analyzedFile) float64 { return file.Sharpness })}, mostPixels, largestFile},
 	}
 )
