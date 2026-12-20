@@ -52,6 +52,7 @@ dialog form { display: grid; gap: .75rem; }
 dialog label { display: grid; gap: .2rem; }
 dialog h2, dialog p { margin: 0; }
 summary { cursor: pointer; }
+.row.end { justify-content: flex-end; }
 .row.top { align-items: flex-start; }
 .photos { --size: 180px; display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--size), 1fr)); gap: .5rem; }
 .photos.grouped { display: flex; flex-wrap: wrap; }

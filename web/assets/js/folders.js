@@ -1,48 +1,91 @@
+import { allowAccess } from "./permissions.js";
 import { scanPanel } from "./scan.js";
-import { api, h, run } from "./ui.js";
+import { api, formatCount, h, run, toast } from "./ui.js";
 
 export const folders = { title: "Folders", render };
 
 function render(main) {
   const list = h("div", { class: "panel" }, "Loading…");
+  const all = h("div", { class: "row" });
+  const manual = h("details", { class: "panel" },
+    h("summary", {}, "Change the access in DSM"),
+    h("p", {}, "You can also give or take away access in DSM at any time:"),
+    h("ol", {},
+      h("li", {}, "Open Control Panel > Shared Folder."),
+      h("li", {}, "Select the folder, then choose Edit > Permissions."),
+      h("li", {}, "Change the list from “Local users” to “System internal user”."),
+      h("li", {}, "Choose “Read only” for TidyNAS to find files, or “Read/Write” to also clean up."),
+      h("li", {}, "Save, then choose “Check again” here.")));
+  let shares = [];
+
   const load = async () => {
-    const shares = await api("GET", "shares");
-    list.replaceChildren(shares.length ? table(shares) : "No shared folders found.");
+    shares = await api("GET", "shares");
+    list.replaceChildren(shares.length ? table() : "No shared folders found.");
+    const button = (text, canWrite) => {
+      const missing = shares.filter((share) => !(canWrite ? share.isWritable : share.isReadable));
+      return missing.length > 1 && h("button", {
+        onclick: (event) => {
+          const names = missing.map((share) => share.name).join(", ");
+          const what = canWrite ? "read files and, when you clean up, move or delete them" : "read files";
+          if (confirm(`Allow TidyNAS to ${what} in ${formatCount(missing.length, "shared folder")}?\n\n${names}`)) {
+            run(event.target, () => allow(missing, canWrite));
+          }
+        },
+      }, text);
+    };
+    all.replaceChildren(...[button("Allow reading in all folders", false), button("Allow cleaning up in all folders", true)].filter(Boolean));
   };
+
+  const save = () => api("PUT", "folders", shares.filter((share) => share.isSelected).map((share) => share.path));
+
+  const allow = async (chosen, canWrite) => {
+    const problems = [];
+    for (const share of chosen) {
+      try {
+        await allowAccess(share, canWrite);
+      } catch (error) {
+        problems.push(`${share.name}: ${error.message}`);
+      }
+    }
+    const before = new Map(shares.map((share) => [share.path, share]));
+    await load();
+    // DSM may agree and the folder still be closed, for example on a drive without permissions.
+    for (const share of shares.filter((candidate) => chosen.some((other) => other.path === candidate.path))) {
+      const isAllowed = canWrite ? share.isWritable : share.isReadable;
+      if (!isAllowed && !problems.some((problem) => problem.startsWith(`${share.name}:`))) problems.push(`${share.name}: still no access.`);
+      // Who opens a folder to TidyNAS wants it scanned.
+      if (share.isReadable && !before.get(share.path).isReadable) share.isSelected = true;
+    }
+    await save();
+    list.replaceChildren(table());
+    if (problems.length) {
+      manual.open = true;
+      toast(`${problems.join(" ")} You can change the access in DSM, see below.`, { isError: true });
+    } else {
+      toast(`TidyNAS now has access to ${chosen.length === 1 ? chosen[0].name : formatCount(chosen.length, "shared folder")}.`);
+    }
+  };
+
+  const table = () => h("table", {},
+    h("thead", {}, h("tr", {}, h("th", {}, "Scan"), h("th", {}, "Folder"), h("th", {}, "Location"), h("th", {}, "Access"), h("th", {}))),
+    h("tbody", {}, shares.map((share) => h("tr", {},
+      h("td", {}, h("input", {
+        type: "checkbox", checked: share.isSelected, disabled: !share.isReadable, "aria-label": `Scan ${share.name}`,
+        onchange: (event) => { share.isSelected = event.target.checked; run(event.target, save); },
+      })),
+      h("td", {}, share.name), h("td", { class: "muted path" }, share.path),
+      h("td", {}, share.isWritable ? "Read/Write" : share.isReadable ? "Read only" : "No access"),
+      h("td", {}, h("div", { class: "row end" },
+        !share.isReadable && h("button", { onclick: (event) => run(event.target, () => allow([share], false)) }, "Allow reading"),
+        !share.isWritable && h("button", { onclick: (event) => run(event.target, () => allow([share], true)) }, "Allow cleaning up")))))));
+
   const refresh = h("button", { onclick: () => run(refresh, load) }, "Check again");
   const scan = scanPanel();
   main.append(
     h("div", { class: "row" }, h("h1", { class: "grow" }, "Shared folders"), refresh),
-    h("p", { class: "muted" }, "Choose the folders to scan for duplicates."),
-    list,
-    scan.element,
-    h("div", { class: "panel" },
-      h("h2", {}, "Give TidyNAS access to a folder"),
-      h("ol", {},
-        h("li", {}, "In DSM, open Control Panel > Shared Folder."),
-        h("li", {}, "Select the folder, then choose Edit > Permissions."),
-        h("li", {}, "Change the list from “Local users” to “System internal user”."),
-        h("li", {}, "Give TidyNAS “Read only” to find files, or “Read/Write” to also clean up."),
-        h("li", {}, "Save, then choose “Check again” here."))),
+    h("p", { class: "muted" }, "Choose the folders to scan. TidyNAS can only open the folders that you allow. Reading is enough to find files, cleaning up also needs to move them."),
+    all, list, scan.element, manual,
   );
   run(refresh, load);
   return scan.stop;
-}
-
-function table(shares) {
-  const save = (event) => {
-    const box = event.target;
-    const share = shares.find((candidate) => candidate.path === box.value);
-    share.isSelected = box.checked;
-    return run(box, () => api("PUT", "folders", shares.filter((candidate) => candidate.isSelected).map((candidate) => candidate.path)));
-  };
-  return h("table", {},
-    h("thead", {}, h("tr", {}, h("th", {}, "Scan"), h("th", {}, "Folder"), h("th", {}, "Location"), h("th", {}, "Access"))),
-    h("tbody", {}, shares.map((share) => h("tr", {},
-      h("td", {}, h("input", {
-        type: "checkbox", value: share.path, checked: share.isSelected, disabled: !share.isReadable,
-        "aria-label": `Scan ${share.name}`, onchange: save,
-      })),
-      h("td", {}, share.name), h("td", { class: "muted path" }, share.path),
-      h("td", {}, share.isWritable ? "Read/Write" : share.isReadable ? "Read only" : "No access")))));
 }

@@ -36,8 +36,10 @@ To install by hand instead, download the `.spk` for your CPU from the [releases]
 ## Set up
 
 1. Open **TidyNAS** from the main menu of DSM. Only members of the administrators group can use it. Accounts from a domain or LDAP directory are not supported yet.
-2. Give TidyNAS access to your folders in **Control Panel > Shared Folder > Edit > Permissions > System internal user**. *Read only* is enough to find files, *Read/Write* is needed to clean up.
-3. In TidyNAS, choose the folders to scan under **Folders**, then start the scan.
+2. Under **Folders**, allow TidyNAS to open your shared folders, one by one or all at once. *Reading* is enough to find files, *cleaning up* is needed to move them.
+3. Choose the folders to scan, then start the scan.
+
+TidyNAS runs as its own system user, because it also works while nobody is signed in. You can take away its access at any time in **Control Panel > Shared Folder > Edit > Permissions > System internal user**.
 
 Folders that start with `@`, and `#recycle` and `#snapshot`, are skipped.
 

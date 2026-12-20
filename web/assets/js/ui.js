@@ -43,7 +43,7 @@ export async function api(method, path, body) {
 }
 
 // The DSM desktop around this page knows the token of the session.
-function synoToken() {
+export function synoToken() {
   try {
     return window.parent.SYNO.SDS.Session.SynoToken ?? "";
   } catch {
