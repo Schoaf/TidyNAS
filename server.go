@@ -123,6 +123,7 @@ func (a *app) handler() http.Handler {
 	})
 	private("GET /api/shares", func(*http.Request) (any, error) { return a.sharesWithSelection() })
 	private("PUT /api/folders", a.saveFolders)
+	private("POST /api/folders/rename", a.renameFolderHandler)
 	private("GET /api/scan", a.scanState)
 	private("GET /api/automation", a.showAutomation)
 	private("GET /api/empty-folders", a.listEmptyFolders)

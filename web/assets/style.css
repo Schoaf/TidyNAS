@@ -164,3 +164,5 @@ dialog.only-here h2 { margin-top: 0; }
 .only-files button.zoom { width: 100%; }
 .only-files .thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .3rem;
   background: light-dark(#e3e8e8, #262e2e); color: var(--muted); }
+dialog.rename { width: min(32rem, 94vw); padding: 1rem; border: 0; border-radius: .6rem; }
+dialog.rename h2 { margin-top: 0; }

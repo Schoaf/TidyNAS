@@ -4,6 +4,7 @@ import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
+import { renameButton } from "./rename.js";
 import { scanPanel } from "./scan.js";
 import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
 
@@ -98,7 +99,7 @@ function groupPanel(group, reload) {
       h("label", { class: "grow path" }, marks[index], boxes[index], " ",
         group.type === "photo" && zoomButton(h("img", { class: "tiny", loading: "lazy", alt: "", src: thumbnailURL(file, "small") }),
           () => showPictures(group.files, index, { boxes, onChange: update, about: (position) => modifiedLine(group.files[position]) })),
-        group.type === "photo" && " ", rows[index] = h("span", {}, markedPath(file, comparison)), " ", fileStationLink(file.path)),
+        group.type === "photo" && " ", rows[index] = h("span", {}, markedPath(file, comparison)), " ", fileStationLink(file.path), renameButton(file.path.slice(0, file.path.lastIndexOf("/")), reload)),
       file.isNew && h("span", { class: "badge new" }, "New copy"),
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));

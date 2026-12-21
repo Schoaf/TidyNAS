@@ -4,6 +4,7 @@ import { compareFiles, comparisonBadges, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
+import { renameButton } from "./rename.js";
 import { formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
 
 const maxPreviews = 10;
@@ -150,7 +151,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       h("span", { class: "muted" }, `${formatSize(reclaimable)} extra`),
       h("button", { class: "quiet", onclick: () => showRuleDialog(paths, reload) }, "Keep by folder…"), clean),
     h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
-      h("label", { class: "grow path" }, folderMarks[index], keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`)),
+      h("label", { class: "grow path" }, folderMarks[index], keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`), renameButton(folder.path, reload)),
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
       notes[index], folderOptions[index],
       h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),

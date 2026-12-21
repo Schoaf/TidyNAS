@@ -138,6 +138,13 @@ func (c *cleaner) enqueue(job cleanupJob) string {
 }
 
 // pending returns the content hashes and paths that are waiting for a job.
+// isBusy tells whether a cleanup is waiting or running.
+func (c *cleaner) isBusy() bool {
+	c.mutex.Lock()
+	defer c.mutex.Unlock()
+	return len(c.jobs) > 0
+}
+
 func (c *cleaner) pending() (hashes, paths map[string]bool) {
 	c.mutex.Lock()
 	defer c.mutex.Unlock()
