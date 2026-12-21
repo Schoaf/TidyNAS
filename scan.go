@@ -224,17 +224,31 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 					return err
 				}
 			}
-			statement, err := tx.Prepare(`INSERT INTO files (path, size, mtime, scan) VALUES (?, ?, ?, ?)
-				ON CONFLICT (path) DO UPDATE SET
-					sample = CASE WHEN size = excluded.size AND mtime = excluded.mtime THEN sample ELSE '' END,
-					hash = CASE WHEN size = excluded.size AND mtime = excluded.mtime THEN hash ELSE '' END,
-					size = excluded.size, mtime = excluded.mtime, scan = excluded.scan`)
+			// Most files are unchanged. Only their mark of this scan changes, which is in no index,
+			// so that a scan writes little more than the rows themselves.
+			seen, err := tx.Prepare("UPDATE files SET scan = ? WHERE path = ? AND size = ? AND mtime = ?")
 			if err != nil {
 				return err
 			}
-			defer statement.Close()
+			defer seen.Close()
+			changed, err := tx.Prepare(`INSERT INTO files (path, size, mtime, scan) VALUES (?, ?, ?, ?)
+				ON CONFLICT (path) DO UPDATE SET sample = '', hash = '', size = excluded.size, mtime = excluded.mtime, scan = excluded.scan`)
+			if err != nil {
+				return err
+			}
+			defer changed.Close()
 			for _, file := range batch {
-				if _, err := statement.Exec(file.path, file.size, file.mtime, scan); err != nil {
+				result, err := seen.Exec(scan, file.path, file.size, file.mtime)
+				if err != nil {
+					return err
+				}
+				if count, err := result.RowsAffected(); err != nil || count > 0 {
+					if err != nil {
+						return err
+					}
+					continue
+				}
+				if _, err := changed.Exec(file.path, file.size, file.mtime, scan); err != nil {
 					return err
 				}
 			}
