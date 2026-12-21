@@ -2,7 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, run, thumbnailURL, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast } from "./ui.js";
 
 export const similar = { title: "Similar", render };
 
@@ -69,39 +69,34 @@ function render(main) {
   const hint = h("p", { class: "muted" });
   const summary = h("p", { class: "muted" });
   const list = h("div");
-  const more = h("button", { hidden: true }, "Show more");
-  let request = 0;
-
-  const load = async (isMore) => {
-    const current = ++request;
+  const pages = pager(list, "similar files", async (isMore, isCurrent) => {
     const query = new URLSearchParams({ kind: kind.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: 20 });
     const page = await api("GET", `similar?${query}`);
-    if (current !== request) return;
+    if (!isCurrent()) return 0;
     if (!isMore) list.replaceChildren();
     list.append(...page.groups.map((group) => groupPanel(group, reload)));
-    more.hidden = list.children.length >= page.total;
     hint.textContent = kinds[kind.value].hint + (kind.value === "video" && !analysis.hasFFmpeg()
       ? " FFmpeg was not found on this NAS. To compare pictures from inside videos, install the package FFmpeg from SynoCommunity and scan again." : "");
     summary.textContent = page.total
       ? `${formatCount(page.total, "group")}, up to ${formatSize(page.reclaimable)} could be freed. Green is the same in all files, yellow differs, bold is the best value.`
       : "Nothing to show.";
-  };
-  const reload = () => run(null, () => load(false));
+    return page.total;
+  });
+  const reload = pages.reload;
   let timer;
   text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
   kind.addEventListener("change", reload);
   folder.addEventListener("change", reload);
-  more.addEventListener("click", () => run(more, () => load(true)));
 
   const scan = scanPanel(() => analysis.refresh());
   const analysis = analysisPanel(reload);
-  main.append(h("h1", {}, "Similar files"), scan.element, analysis.element, h("div", { class: "row" }, kind, folder, text), hint, summary, list, more);
+  main.append(h("h1", {}, "Similar files"), scan.element, analysis.element, h("div", { class: "row" }, kind, folder, text), hint, summary, list, pages.status, pages.more);
   run(null, async () => {
     const shares = await api("GET", "shares");
     folder.append(...shares.filter((share) => share.isSelected).map((share) => h("option", { value: share.path }, share.name)));
   });
   reload();
-  return () => { request++; scan.stop(); analysis.stop(); clearTimeout(timer); };
+  return () => { pages.stop(); scan.stop(); analysis.stop(); clearTimeout(timer); };
 }
 
 /** Shows how far the files are compared. This goes on after a scan and can be interrupted. */

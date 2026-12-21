@@ -146,3 +146,8 @@ li img.tiny { width: 40px; height: 40px; }
 .side-by-side.zoomed .frame { overflow: auto; }
 .side-by-side.zoomed .frame img { width: auto; height: auto; max-width: none; object-fit: none; cursor: zoom-out; }
 .side-by-side .about { max-height: 32vh; overflow: auto; }
+.loading { display: flex; align-items: center; gap: .5rem; }
+.spinner { width: 1rem; height: 1rem; flex: none; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%;
+  animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }

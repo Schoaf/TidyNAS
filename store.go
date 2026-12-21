@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sync"
 
 	_ "modernc.org/sqlite"
 )
@@ -96,7 +97,12 @@ var migrations = []string{`
 	CREATE TABLE removed_folders (batch TEXT NOT NULL, path TEXT NOT NULL);
 `}
 
-type store struct{ *sql.DB }
+type store struct {
+	*sql.DB
+
+	similarMutex sync.Mutex
+	similarCache map[string][]cachedSimilar // by kind, nil when outdated
+}
 
 func openStore(folder string) (*store, error) {
 	db, err := sql.Open("sqlite", "file:"+filepath.Join(folder, "tidynas.db")+
@@ -105,7 +111,7 @@ func openStore(folder string) (*store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(4)
-	s := &store{db}
+	s := &store{DB: db}
 	if err := s.migrate(); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}

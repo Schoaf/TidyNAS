@@ -37,17 +37,19 @@ func newApp(volumes, dataFolder string) (*app, error) {
 		if state.Result == "done" {
 			a.notify(notifyAnalysisDone, time.Since(state.Started))
 		}
+		go a.prepareLists()
 	}
 	a.scanner, err = newScanner(store, a.afterScan)
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
-	a.cleaner, err = newCleaner(store, volumes, a.groups.invalidate)
+	a.cleaner, err = newCleaner(store, volumes, a.filesChanged)
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
 	}
 	a.thumbs = newThumbnailer(store, dataFolder)
 	go a.thumbs.trim(maxThumbnailCache)
+	go a.prepareLists()
 	// Continue where the package was stopped.
 	if a.scanner.current().Result == "done" {
 		a.analyzer.start()
@@ -66,8 +68,28 @@ func (a *app) close() error {
 	return a.store.Close()
 }
 
-func (a *app) afterScan() {
+// filesChanged forgets the lists that show files and prepares them again.
+func (a *app) filesChanged() {
 	a.groups.invalidate()
+	a.store.forgetSimilarGroups()
+	go a.prepareLists()
+}
+
+// prepareLists builds the duplicates and similar files in the background, so that their pages open faster.
+// Errors show up when a page asks for the list.
+func (a *app) prepareLists() {
+	if _, err := a.groups.all(); err != nil {
+		return
+	}
+	for kind := range criteria {
+		if _, err := a.store.similarGroups(kind); err != nil {
+			return
+		}
+	}
+}
+
+func (a *app) afterScan() {
+	a.filesChanged()
 	switch state := a.scanner.current(); state.Result {
 	case "done":
 		a.notify(notifyScanDone, time.Since(state.Started))

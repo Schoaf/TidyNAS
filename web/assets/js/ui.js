@@ -85,3 +85,55 @@ export function formatSize(bytes) {
 }
 
 export const formatCount = (count, noun, plural = `${noun}s`) => `${count.toLocaleString("en")} ${count === 1 ? noun : plural}`;
+
+/**
+ * Loads a list page by page. A spinner shows while a page loads, and the next page comes
+ * when the end of the list scrolls into view. loadPage(isMore, isCurrent) shows a page and
+ * returns how many items there are in all; it must show nothing once isCurrent() is false.
+ */
+export function pager(list, noun, loadPage) {
+  const label = h("span");
+  const status = h("p", { class: "loading muted", role: "status", hidden: true }, h("span", { class: "spinner", "aria-hidden": "true" }), label);
+  const more = h("button", { hidden: true }, "Show more");
+  let request = 0;
+  let isLoading = false;
+  let slowTimer;
+  const observer = new IntersectionObserver((entries) => {
+    if (!isLoading && !more.hidden && entries.some((entry) => entry.isIntersecting)) run(null, () => load(true));
+  }, { rootMargin: "600px" });
+
+  const load = async (isMore) => {
+    const current = ++request;
+    isLoading = true;
+    status.hidden = false;
+    if (isMore) more.hidden = true;
+    label.textContent = `Loading ${isMore ? "more " : ""}${noun}…`;
+    clearTimeout(slowTimer);
+    slowTimer = setTimeout(() => { label.textContent += " Right after a scan, a cleanup or an update this takes longer."; }, 3000);
+    const wasMore = !more.hidden || isMore;
+    try {
+      const total = await loadPage(isMore, () => current === request);
+      if (current !== request) return;
+      more.hidden = list.children.length >= total;
+      // Observing again reports at once whether the end is still in view.
+      observer.unobserve(more);
+      observer.observe(more);
+    } catch (error) {
+      if (current === request) more.hidden = !wasMore;
+      throw error;
+    } finally {
+      if (current === request) {
+        isLoading = false;
+        status.hidden = true;
+        clearTimeout(slowTimer);
+      }
+    }
+  };
+  more.addEventListener("click", () => run(more, () => load(true)));
+  return {
+    status,
+    more,
+    reload: () => run(null, () => load(false)),
+    stop: () => { request++; observer.disconnect(); clearTimeout(slowTimer); },
+  };
+}

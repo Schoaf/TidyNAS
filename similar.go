@@ -58,6 +58,7 @@ func (s *store) analyzed(kind string) ([]analyzedFile, error) {
 }
 
 func (s *store) saveSimilar(kind string, groups [][]analyzedFile) error {
+	defer s.forgetSimilarGroups()
 	return s.transaction(func(tx *sql.Tx) error {
 		if _, err := tx.Exec("DELETE FROM similar WHERE kind = ?", kind); err != nil {
 			return err
@@ -268,6 +269,73 @@ type similarPage struct {
 	Reclaimable int64          `json:"reclaimable"`
 }
 
+// cachedSimilar is a group as it is shown, with the paths of all its files, also of hidden copies.
+type cachedSimilar struct {
+	group similarGroup
+	paths []string
+}
+
+func (s *store) forgetSimilarGroups() {
+	s.similarMutex.Lock()
+	defer s.similarMutex.Unlock()
+	s.similarCache = nil
+}
+
+// similarGroups builds the groups of a kind once until something changes, largest first. Callers must not change them.
+func (s *store) similarGroups(kind string) ([]cachedSimilar, error) {
+	s.similarMutex.Lock()
+	defer s.similarMutex.Unlock()
+	if cached, isKnown := s.similarCache[kind]; isKnown {
+		return cached, nil
+	}
+	rows, err := s.Query(`SELECT number, files.path, files.size, files.mtime, files.hash, data, prints FROM similar
+		JOIN files ON files.path = similar.path
+		JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
+		WHERE kind = ? ORDER BY number, files.path`, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	all := []cachedSimilar{}
+	finish := func(files []analyzedFile) {
+		if group := newSimilarGroup(kind, files); len(group.Files) > 1 {
+			paths := make([]string, len(files))
+			for index, file := range files {
+				paths[index] = file.path
+			}
+			all = append(all, cachedSimilar{group, paths})
+		}
+	}
+	files, current := []analyzedFile{}, -1
+	for rows.Next() {
+		var file analyzedFile
+		var number int
+		var data, prints sql.RawBytes
+		if err := rows.Scan(&number, &file.path, &file.size, &file.mtime, &file.hash, &data, &prints); err != nil {
+			return nil, err
+		}
+		file.prints = slices.Clone([]byte(prints))
+		if err := json.Unmarshal(data, &file.details); err != nil {
+			return nil, err
+		}
+		if number != current {
+			finish(files)
+			files, current = files[:0], number
+		}
+		files = append(files, file)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	finish(files)
+	slices.SortStableFunc(all, func(a, b cachedSimilar) int { return cmp.Compare(b.group.Reclaimable, a.group.Reclaimable) })
+	if s.similarCache == nil {
+		s.similarCache = map[string][]cachedSimilar{}
+	}
+	s.similarCache[kind] = all
+	return all, nil
+}
+
 // similar returns the groups of a kind that still exist and were not decided yet, largest first.
 func (s *store) similar(kind string, query groupQuery, pending map[string]bool) (similarPage, error) {
 	page := similarPage{Groups: []similarGroup{}}
@@ -281,50 +349,22 @@ func (s *store) similar(kind string, query groupQuery, pending map[string]bool) 
 			keptSets[version] = append(keptSets[version], index)
 		}
 	}
-	rows, err := s.Query(`SELECT number, files.path, files.size, files.mtime, files.hash, data, prints FROM similar
-		JOIN files ON files.path = similar.path
-		JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
-		WHERE kind = ? ORDER BY number, files.path`, kind)
+	cached, err := s.similarGroups(kind)
 	if err != nil {
 		return page, err
 	}
-	defer rows.Close()
 	text := strings.ToLower(query.Text)
 	all := []similarGroup{}
-	finish := func(files []analyzedFile) {
-		if !slices.ContainsFunc(files, func(file analyzedFile) bool {
-			return (query.Folder == "" || isInside(file.path, query.Folder)) && strings.Contains(strings.ToLower(file.path), text)
-		}) || slices.ContainsFunc(files, func(file analyzedFile) bool { return pending[file.path] }) {
-			return
+	for _, candidate := range cached {
+		if !slices.ContainsFunc(candidate.paths, func(path string) bool {
+			return (query.Folder == "" || isInside(path, query.Folder)) && strings.Contains(strings.ToLower(path), text)
+		}) || slices.ContainsFunc(candidate.paths, func(path string) bool { return pending[path] }) ||
+			isKeptSimilar(candidate.group, keptSets) {
+			continue
 		}
-		if group := newSimilarGroup(kind, files); len(group.Files) > 1 && !isKeptSimilar(group, keptSets) {
-			all = append(all, group)
-			page.Reclaimable += group.Reclaimable
-		}
+		all = append(all, candidate.group)
+		page.Reclaimable += candidate.group.Reclaimable
 	}
-	files, current := []analyzedFile{}, -1
-	for rows.Next() {
-		var file analyzedFile
-		var number int
-		var data, prints sql.RawBytes
-		if err := rows.Scan(&number, &file.path, &file.size, &file.mtime, &file.hash, &data, &prints); err != nil {
-			return page, err
-		}
-		file.prints = slices.Clone([]byte(prints))
-		if err := json.Unmarshal(data, &file.details); err != nil {
-			return page, err
-		}
-		if number != current {
-			finish(files)
-			files, current = files[:0], number
-		}
-		files = append(files, file)
-	}
-	if err := rows.Err(); err != nil {
-		return page, err
-	}
-	finish(files)
-	slices.SortStableFunc(all, func(a, b similarGroup) int { return cmp.Compare(b.Reclaimable, a.Reclaimable) })
 	page.Total = len(all)
 	start := min(query.Offset, len(all))
 	page.Groups = all[start:min(start+query.Limit, len(all))]

@@ -4,7 +4,7 @@ import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, pager, run, toast } from "./ui.js";
 
 export const duplicates = { title: "Duplicates", render };
 
@@ -16,30 +16,25 @@ function render(main) {
   const text = h("input", { type: "search", placeholder: "Name or folder", "aria-label": "Name or folder" });
   const summary = h("p", { class: "muted" });
   const list = h("div");
-  const more = h("button", { hidden: true }, "Show more");
-  let request = 0;
-
-  const load = async (isMore) => {
-    const current = ++request;
-    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0 });
+  const pages = pager(list, "duplicates", async (isMore, isCurrent) => {
+    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: 20 });
     const page = await api("GET", `clusters?${query}`);
-    if (current !== request) return;
+    if (!isCurrent()) return 0;
     if (!isMore) list.replaceChildren();
     list.append(...page.clusters.map((cluster) => (cluster.groups.length > 1 ? clusterPanel(cluster, reload) : groupPanel(cluster.groups[0], reload))));
-    more.hidden = list.children.length >= page.total;
     summary.textContent = page.total
       ? `${formatCount(page.groups, "duplicate group")}, up to ${formatSize(page.reclaimable)} could be freed. Checked files stay, the others go to quarantine.`
       : "No duplicates to show.";
-  };
-  const reload = () => run(null, () => load(false));
-  more.addEventListener("click", () => run(more, () => load(true)));
+    return page.total;
+  });
+  const reload = pages.reload;
   type.addEventListener("change", reload);
   folder.addEventListener("change", reload);
   let timer;
   text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
 
   const scan = scanPanel(reload);
-  main.append(h("h1", {}, "Duplicates"), scan.element, h("div", { class: "row" }, type, folder, text), summary, list, more);
+  main.append(h("h1", {}, "Duplicates"), scan.element, h("div", { class: "row" }, type, folder, text), summary, list, pages.status, pages.more);
   run(null, async () => {
     const shares = await api("GET", "shares");
     const selected = shares.filter((share) => share.isSelected);
@@ -49,7 +44,7 @@ function render(main) {
     }
   });
   reload();
-  return () => { scan.stop(); clearTimeout(timer); };
+  return () => { pages.stop(); scan.stop(); clearTimeout(timer); };
 }
 
 function groupPanel(group, reload) {
