@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +21,8 @@ type app struct {
 	analyzer *analyzer
 
 	// Scanning and cleaning up at the same time would mix up the index.
-	starting sync.Mutex
+	starting     sync.Mutex
+	stopSchedule context.CancelFunc
 }
 
 func newApp(volumes, dataFolder string) (*app, error) {
@@ -44,10 +46,14 @@ func newApp(volumes, dataFolder string) (*app, error) {
 	if a.scanner.current().Result == "done" {
 		a.analyzer.start()
 	}
+	var ctx context.Context
+	ctx, a.stopSchedule = context.WithCancel(context.Background())
+	go a.runSchedule(ctx)
 	return a, nil
 }
 
 func (a *app) close() error {
+	a.stopSchedule()
 	a.scanner.stop()
 	a.analyzer.stop()
 	a.cleaner.stop()
@@ -84,6 +90,8 @@ func (a *app) handler() http.Handler {
 	private("GET /api/shares", func(*http.Request) (any, error) { return a.sharesWithSelection() })
 	private("PUT /api/folders", a.saveFolders)
 	private("GET /api/scan", a.scanState)
+	private("GET /api/automation", a.showAutomation)
+	private("PUT /api/automation", a.saveAutomation)
 	private("POST /api/scan", func(r *http.Request) (any, error) { return nil, a.startScan(r.URL.Query().Get("from") == "start") })
 	private("DELETE /api/scan", func(*http.Request) (any, error) { a.scanner.stop(); return nil, nil })
 	private("GET /api/groups", a.listGroups)

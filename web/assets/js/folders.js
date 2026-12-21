@@ -4,6 +4,38 @@ import { api, formatCount, h, run, toast } from "./ui.js";
 
 export const folders = { title: "Folders", render };
 
+const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** When TidyNAS scans by itself. */
+function automationPanel() {
+  const every = h("select", { "aria-label": "Scan automatically" },
+    h("option", { value: "" }, "Only when I start it"), h("option", { value: "day" }, "Every day"), h("option", { value: "week" }, "Every week"));
+  const weekday = h("select", { "aria-label": "Weekday" }, weekdays.map((name, index) => h("option", { value: index }, `on ${name}`)));
+  const hour = h("select", { "aria-label": "Hour" }, Array.from({ length: 24 }, (_, index) => h("option", { value: index }, `at ${String(index).padStart(2, "0")}:00`)));
+  const next = h("p", { class: "muted" });
+
+  const show = (settings) => {
+    every.value = settings.schedule.every;
+    weekday.value = settings.schedule.weekday;
+    hour.value = settings.schedule.hour;
+    weekday.hidden = every.value !== "week";
+    hour.hidden = !every.value;
+    next.textContent = settings.nextScan
+      ? `Next scan: ${new Date(settings.nextScan).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}, in the time of the NAS. A paused scan continues then.`
+      : "";
+  };
+  const save = (control) => run(control, async () => show(await api("PUT", "automation", {
+    schedule: { every: every.value, weekday: Number(weekday.value), hour: Number(hour.value) },
+  })));
+  for (const control of [every, weekday, hour]) control.addEventListener("change", () => save(control));
+  run(null, async () => show(await api("GET", "automation")));
+
+  return h("section", { class: "panel" },
+    h("h2", {}, "Automatic scan"),
+    h("div", { class: "row" }, "Scan", every, weekday, hour),
+    next);
+}
+
 function render(main) {
   const list = h("div", { class: "panel" }, "Loading…");
   const all = h("div", { class: "row" });
@@ -84,7 +116,7 @@ function render(main) {
   main.append(
     h("div", { class: "row" }, h("h1", { class: "grow" }, "Shared folders"), refresh),
     h("p", { class: "muted" }, "Choose the folders to scan. TidyNAS can only open the folders that you allow. Reading is enough to find files, cleaning up also needs to move them."),
-    all, list, scan.element, manual,
+    all, list, scan.element, automationPanel(), manual,
   );
   run(refresh, load);
   return scan.stop;
