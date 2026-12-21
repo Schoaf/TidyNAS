@@ -95,10 +95,10 @@ function groupPanel(group, reload) {
       keep, remove),
     comparisonBadges(comparison, group.type),
     h("ul", { class: "files" }, group.files.map((file, index) => h("li", {},
-      h("label", { class: "grow path" }, boxes[index], " ",
+      h("label", { class: "grow path" }, marks[index], boxes[index], " ",
         group.type === "photo" && zoomButton(h("img", { class: "tiny", loading: "lazy", alt: "", src: thumbnailURL(file, "small") }),
           () => showPictures(group.files, index, { boxes, onChange: update, about: (position) => modifiedLine(group.files[position]) })),
-        group.type === "photo" && " ", marks[index], rows[index] = h("span", {}, markedPath(file, comparison)), " ", fileStationLink(file.path)),
+        group.type === "photo" && " ", rows[index] = h("span", {}, markedPath(file, comparison)), " ", fileStationLink(file.path)),
       file.isNew && h("span", { class: "badge new" }, "New copy"),
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));

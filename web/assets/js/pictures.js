@@ -56,7 +56,7 @@ export function showPictures(files, index, { boxes, onChange, isRemoved, about =
     const keep = boxes && h("input", { type: "checkbox", checked: boxes[position].checked, onchange: () => { boxes[position].checked = keep.checked; onChange(); update(!keep.checked); } });
     const side = h("div", { class: `side${position === index ? " current" : ""}` }, frame,
       h("div", { class: "about" },
-        h("label", { class: "path" }, keep, keep && " ", mark, keep ? `Keep ${position + 1}: ` : `${position + 1}: `, h("strong", {}, nameOf(file))),
+        h("label", { class: "path" }, mark, keep, keep && " ", keep ? `Keep ${position + 1}: ` : `${position + 1}: `, h("strong", {}, nameOf(file))),
         h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
         about(position)));
     update(boxes ? !boxes[position].checked : Boolean(isRemoved?.(position)));

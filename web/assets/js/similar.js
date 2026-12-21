@@ -172,7 +172,7 @@ function groupPanel(group, reload) {
   const table = compareFacts(files, group.kind);
   const cards = files.map((file, index) => h("div", { class: "similar-file" },
     hasPictures && pictureButton(file, () => showPictures(files, index, { boxes, onChange: update, about: (position) => factList(table, position) })),
-    h("label", { class: "path" }, boxes[index], " ", marks[index], h("strong", {}, nameOf(file))),
+    h("label", { class: "path" }, marks[index], boxes[index], " ", h("strong", {}, nameOf(file))),
     h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
     index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
     file.copies > 0 && h("span", { class: "badge new", title: "Identical files are listed under Duplicates." }, `+ ${formatCount(file.copies, "identical copy", "identical copies")}`),
