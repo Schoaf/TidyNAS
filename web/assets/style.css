@@ -170,3 +170,5 @@ dialog.rename h2 { margin-top: 0; }
 .panel.folded > :not(:first-child), .panel.folded > :first-child button.primary { display: none; }
 .panel.folded { padding-block: .4rem; opacity: .7; }
 button.fold { width: 1.8rem; font-size: 1.2rem; line-height: 1; }
+.similar-file { cursor: pointer; user-select: none; }
+.similar-file .path { user-select: text; }

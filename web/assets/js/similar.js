@@ -1,4 +1,5 @@
-// Files that resemble each other without being identical. Nothing is selected for removal in advance.
+// Files that resemble each other without being identical. Only the suggested file is selected to stay;
+// without a real suggestion none is, so that the ones to keep are chosen by hand.
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { showPictures } from "./pictures.js";
@@ -139,11 +140,15 @@ const refOf = ({ path, version }) => ({ path, version });
 function groupPanel(group, reload, afterCleanup) {
   const { files, keepReason } = group;
   const { hasPictures } = kinds[group.kind];
-  const boxes = files.map((file) => h("input", { type: "checkbox", checked: true, "aria-label": `Keep ${file.path}`, onchange: () => update() }));
+  // "first by name" is no reason to prefer a file.
+  const hasSuggestion = keepReason && keepReason !== "first by name";
+  const boxes = files.map((file, index) => h("input", {
+    type: "checkbox", checked: hasSuggestion && index === 0, "aria-label": `Keep ${file.path}`, onchange: () => update(),
+  }));
   const marks = files.map(() => trashMark());
   const split = () => ({ keep: files.filter((_, index) => boxes[index].checked), removed: files.filter((_, index) => !boxes[index].checked) });
 
-  const suggested = h("button", { onclick: () => { boxes.forEach((box, index) => { box.checked = index === 0; }); update(); } }, "Keep only the suggested one");
+  const suggested = hasSuggestion && h("button", { onclick: () => { boxes.forEach((box, index) => { box.checked = index === 0; }); update(); } }, "Keep only the suggested one");
   const keepAll = h("button", {
     title: "Hide this group until another similar file turns up.",
     onclick: () => run(keepAll, async () => {
@@ -163,18 +168,24 @@ function groupPanel(group, reload, afterCleanup) {
   const update = () => {
     const { keep, removed } = split();
     const bytes = removed.reduce((sum, file) => sum + file.size, 0);
-    remove.textContent = removed.length ? `Remove ${removed.length} (${formatSize(bytes)})` : "Remove 0";
+    remove.textContent = !keep.length ? "Choose what to keep" : removed.length ? `Remove ${removed.length} (${formatSize(bytes)})` : "Remove 0";
     remove.disabled = !removed.length || !keep.length;
     cards.forEach((card, index) => card.classList.toggle("removed", !boxes[index].checked));
     marks.forEach((mark, index) => { mark.hidden = boxes[index].checked; });
   };
 
   const table = compareFacts(files, group.kind);
-  const cards = files.map((file, index) => h("div", { class: "similar-file" },
+  // A click anywhere on a card selects it, except on the picture, the links and the box itself.
+  const toggle = (event, index) => {
+    if (event.target.closest("button, a, input, label, summary")) return;
+    boxes[index].checked = !boxes[index].checked;
+    update();
+  };
+  const cards = files.map((file, index) => h("div", { class: "similar-file", onclick: (event) => toggle(event, index) },
     hasPictures && pictureButton(file, () => showPictures(files, index, { boxes, onChange: update, about: (position) => factList(table, position) })),
     h("label", { class: "path" }, marks[index], boxes[index], " ", h("strong", {}, nameOf(file))),
     h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
-    index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
+    index === 0 && hasSuggestion && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
     file.copies > 0 && h("span", { class: "badge new", title: "Identical files are listed under Duplicates." }, `+ ${formatCount(file.copies, "identical copy", "identical copies")}`),
     factList(table, index)));
   const panel = h("section", { class: "panel" },
