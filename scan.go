@@ -258,9 +258,13 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 		return err
 	}
 
+	skip, err := s.store.skipped()
+	if err != nil {
+		return err
+	}
 	walkCtx, stopWalk := context.WithCancel(ctx)
 	defer stopWalk()
-	found := s.walk(walkCtx, folders)
+	found := s.walk(walkCtx, folders, skip)
 	var flushErr error
 	for item := range found {
 		if flushErr != nil {
@@ -303,7 +307,7 @@ type walkItem struct {
 
 // walk finds the files of the folders, several folders at a time. Inside a folder they come in the order of their names.
 // The channel closes when all are read or ctx ends.
-func (s *scanner) walk(ctx context.Context, folders []string) <-chan walkItem {
+func (s *scanner) walk(ctx context.Context, folders []string, skip skipped) <-chan walkItem {
 	found := make(chan walkItem, 1000)
 	var mutex sync.Mutex
 	wake := sync.NewCond(&mutex)
@@ -369,7 +373,7 @@ func (s *scanner) walk(ctx context.Context, folders []string) <-chan walkItem {
 			}
 			path := filepath.Join(folder, entry.Name())
 			if entry.IsDir() {
-				if !isSkippedFolder(entry.Name()) {
+				if !isSkippedFolder(entry.Name()) && !skip.matches(path) {
 					// The folders are noted to find the empty ones.
 					if !send(walkItem{file: foundFile{path: path}, isFolder: true}) {
 						return nil

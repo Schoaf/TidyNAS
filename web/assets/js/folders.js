@@ -43,6 +43,37 @@ function automationPanel() {
     problem);
 }
 
+/** Folders that scans leave out, by path or by name. */
+function skippedPanel() {
+  const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
+  const paths = h("textarea", { rows: 3, "aria-label": "Folders to leave out", placeholder: "/volume1/home/Projects" });
+  const names = h("textarea", { rows: 2, "aria-label": "Folder names to leave out", placeholder: "node_modules\n.git" });
+  const save = h("button", { class: "primary" }, "Save");
+  const problem = h("p", { class: "error", role: "alert", hidden: true });
+  const show = (settings) => {
+    paths.value = settings.paths.join("\n");
+    names.value = settings.names.join("\n");
+  };
+  save.addEventListener("click", () => run(save, async () => {
+    problem.hidden = true;
+    try {
+      show(await api("PUT", "skipped", { paths: lines(paths.value), names: lines(names.value) }));
+      toast("Saved. Files in these folders are no longer listed.");
+    } catch (error) {
+      problem.textContent = error.message;
+      problem.hidden = false;
+    }
+  }));
+  run(null, async () => show(await api("GET", "skipped")));
+  return h("section", { class: "panel" },
+    h("h2", {}, "Folders to leave out"),
+    h("p", { class: "muted" }, "Scans don't look into these folders, for example projects that share the same libraries. Their files leave the lists right away, and nothing in them is cleaned up."),
+    h("label", { class: "stack" }, "Full paths, one per line. Subfolders are left out too.", paths),
+    h("label", { class: "stack" }, "Folder names, one per line, wherever they are", names),
+    problem,
+    h("div", { class: "row" }, save));
+}
+
 function render(main) {
   const list = h("div", { class: "panel" }, "Loading…");
   const all = h("div", { class: "row" });
@@ -123,7 +154,7 @@ function render(main) {
   main.append(
     h("div", { class: "row" }, h("h1", { class: "grow" }, "Shared folders"), refresh),
     h("p", { class: "muted" }, "Choose the folders to scan. TidyNAS can only open the folders that you allow. Reading is enough to find files, cleaning up also needs to move them."),
-    all, list, scan.element, automationPanel(), manual,
+    all, list, scan.element, automationPanel(), skippedPanel(), manual,
   );
   run(refresh, load);
   return scan.stop;
