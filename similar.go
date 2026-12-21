@@ -234,6 +234,12 @@ var (
 			{"has an album", yes(func(file analyzedFile) bool { return file.Album != "" })},
 			largestFile,
 		},
+		// Another version is usually the newer one, so that one is suggested.
+		kindDocument: {
+			{"newest", more(func(file analyzedFile) int64 { return file.mtime / int64(time.Minute) })}, // copies differ by moments
+			{"most text", more(func(file analyzedFile) int { return file.Words })},
+			largestFile,
+		},
 		kindSeries: {{"sharpest photo", more(func(file analyzedFile) float64 { return file.Sharpness })}, mostPixels, largestFile},
 	}
 )
@@ -244,6 +250,8 @@ type similarFile struct {
 	Modified time.Time `json:"modified"`
 	Copies   int       `json:"copies"` // identical files elsewhere
 	Details  details   `json:"details"`
+	// How much of the text is the same as in the first file, in percent. Only for documents with text.
+	SameText *int `json:"sameText,omitempty"`
 }
 
 // similarGroup is a set of files that resemble each other. The first file is the suggested one to keep.
@@ -273,7 +281,7 @@ func (s *store) similar(kind string, query groupQuery, pending map[string]bool) 
 			keptSets[version] = append(keptSets[version], index)
 		}
 	}
-	rows, err := s.Query(`SELECT number, files.path, files.size, files.mtime, files.hash, data FROM similar
+	rows, err := s.Query(`SELECT number, files.path, files.size, files.mtime, files.hash, data, prints FROM similar
 		JOIN files ON files.path = similar.path
 		JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
 		WHERE kind = ? ORDER BY number, files.path`, kind)
@@ -298,10 +306,11 @@ func (s *store) similar(kind string, query groupQuery, pending map[string]bool) 
 	for rows.Next() {
 		var file analyzedFile
 		var number int
-		var data sql.RawBytes
-		if err := rows.Scan(&number, &file.path, &file.size, &file.mtime, &file.hash, &data); err != nil {
+		var data, prints sql.RawBytes
+		if err := rows.Scan(&number, &file.path, &file.size, &file.mtime, &file.hash, &data, &prints); err != nil {
 			return page, err
 		}
+		file.prints = slices.Clone([]byte(prints))
 		if err := json.Unmarshal(data, &file.details); err != nil {
 			return page, err
 		}
@@ -351,6 +360,10 @@ func newSimilarGroup(kind string, files []analyzedFile) similarGroup {
 		group.Files = append(group.Files, similarFile{
 			fileRef: fileRef{file.path, file.version()}, Size: file.size, Modified: time.Unix(0, file.mtime), Details: file.details,
 		})
+		if kind == kindDocument && len(unique) > 1 && hasText(file) && hasText(unique[0]) {
+			same := int(math.Round(100 * textLikeness(unique[0].prints, file.prints)))
+			group.Files[len(group.Files)-1].SameText = &same
+		}
 		if len(unique) > 1 {
 			group.Reclaimable += file.size
 		}

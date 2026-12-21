@@ -26,6 +26,10 @@ const kinds = {
     title: "Same song",
     hint: "The same artist, title and length in another format or quality. If the album differs, you may want to keep both.",
   },
+  document: {
+    title: "Same document",
+    hint: "The same text in another format or version, such as a PDF and the Word file it was made from, or an older draft. Documents without readable text, such as scans, only count with the same name in another format. Look at the differences before you remove a version.",
+  },
 };
 
 /** What to compare: the text, and a number where more is better. Without a number no value is better. */
@@ -33,8 +37,11 @@ const facts = {
   Artist: ({ details: { artist } }) => artist && [artist],
   Title: ({ details: { title } }) => title && [title],
   Album: ({ details: { album } }) => album && [album],
-  Format: ({ path, details: { isLossless } }, kind) => kind === "music"
-    && [`${path.split(".").pop().toUpperCase()}${isLossless ? ", lossless" : ""}`, isLossless ? 1 : 0],
+  Format: ({ path, details: { isLossless } }, kind) => (kind === "music" || kind === "document")
+    && [`${path.split(".").pop().toUpperCase()}${isLossless ? ", lossless" : ""}`, kind === "music" ? (isLossless ? 1 : 0) : undefined],
+  "Same text": ({ sameText }, kind) => kind === "document" && sameText !== undefined && [`${sameText} %`],
+  Pages: ({ details: { pages } }) => pages && [String(pages), pages],
+  Words: ({ details: { words } }) => words && [words.toLocaleString("en"), words],
   Resolution: ({ details: { width, height } }) => width && [`${width} × ${height}`, width * height],
   Size: ({ size }) => [formatSize(size), size],
   Length: ({ details: { duration } }) => duration && [formatDuration(duration)],

@@ -33,6 +33,8 @@ type details struct {
 	IsLossless   bool      `json:"isLossless,omitempty"`
 	IsScreenshot bool      `json:"isScreenshot,omitempty"`
 	Look         *look     `json:"look,omitempty"`
+	Pages        int       `json:"pages,omitempty"`
+	Words        int       `json:"words,omitempty"`
 }
 
 type analysisState struct {
@@ -70,6 +72,7 @@ func analysisSteps() []analysisStep {
 		{kindVideo, "1", nil, readVideo, groupVideos},
 		{kindVideo, "1 " + ffmpeg(), (*store).videosForFrames, readFrames, groupVideos},
 		{kindMusic, "1", nil, readMusic, groupMusic},
+		{kindDocument, "1", nil, readDocument, groupDocuments},
 	}
 }
 
