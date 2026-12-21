@@ -3,6 +3,7 @@ import { cleanUp } from "./cleanup.js";
 import { compareFiles, comparisonBadges, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
+import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
 import { formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
 
 const maxPreviews = 10;
@@ -57,6 +58,11 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       mark.hidden = keepBoxes[index].checked || ![...goes].some((file) => folderOf(file) === paths[index]);
     });
     for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
+  };
+  // The copies of one file large, side by side, with those that would go marked.
+  const showGroup = (group) => {
+    const going = groupBoxes[groups.indexOf(group)].checked ? removedFiles(group) : [];
+    showPictures(group.files, 0, { isRemoved: (position) => going.includes(group.files[position]), about: (position) => modifiedLine(group.files[position]) });
   };
   const markFor = (file) => {
     const mark = trashMark();
@@ -115,12 +121,12 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       h("details", {}, h("summary", { class: "muted" }, "Choose files"),
         h("p", { class: "muted" }, "If a name is already taken there, the moved file gets a number."),
         h("ul", { class: "files" }, moves.map(({ box, file }) => h("li", {},
-          h("label", { class: "row grow path" }, box, picture(file, "tiny"), h("span", { class: "grow" }, file.path, " ", fileStationLink(file.path))),
+          h("label", { class: "row grow path" }, box, thumbnail(file), h("span", { class: "grow" }, file.path, " ", fileStationLink(file.path))),
           h("span", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleDateString()}`))))));
   };
 
   const parts = partsOf(groups);
-  const sections = parts.map((part) => partSection(part, parts.length > 1, groupBoxes, markFor));
+  const sections = parts.map((part) => partSection(part, parts.length > 1, groupBoxes, markFor, showGroup));
   const updateParts = () => { for (const section of sections) section.update(); };
 
   const reclaimable = groups.reduce((sum, group) => sum + group.reclaimable, 0);
@@ -162,7 +168,7 @@ function partsOf(groups) {
 const isMedia = (type) => ["photo", "video", "music"].includes(type);
 
 /** The files of one part: what their copies have in common, and the files themselves. */
-function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, markFor) {
+function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, markFor, showGroup) {
   const boxes = items.map(({ index }) => groupBoxes[index]);
   for (const box of boxes) box.checked = isSelected;
   const count = formatCount(items.length, "file");
@@ -179,7 +185,7 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, m
   const fill = () => {
     if (list.children.length) return;
     list.append(...items.map(({ group, index, comparison: own }) => h("li", {},
-      h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
+      h("label", { class: "row grow path" }, groupBoxes[index], picture(group, "tiny", showGroup),
         h("span", { class: "grow" }, group.files.map((file) => h("span", { class: "copy" },
           markFor(file), markedPath(file, own, true), " ", fileStationLink(file.path), " ",
           h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
@@ -196,7 +202,7 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, m
     hasOthers ? h("label", {}, all, " ", h("strong", {}, title)) : h("strong", {}, title),
     !isSelected && h("span", { class: "muted" }, " Not selected, because the copies differ in name or date."),
     comparisonBadges(comparison, type),
-    isSelected && photos.length > 0 && h("div", { class: "strip" }, photos.map(({ group }) => picture(group.files[0], "", group.type))),
+    isSelected && photos.length > 0 && h("div", { class: "strip" }, photos.map(({ group }) => picture(group, "", showGroup))),
     details);
   const update = () => {
     const checked = boxes.filter((box) => box.checked).length;
@@ -206,8 +212,16 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, m
   return { element, update };
 }
 
-function picture(file, className, type = file.type) {
-  if (type !== "photo") return null;
-  const image = h("img", { class: className, loading: "lazy", alt: "", title: nameOf(file.path), src: thumbnailURL(file, "small"), onerror: () => image.remove() });
+function thumbnail(file) {
+  if (file.type !== "photo") return null;
+  const image = h("img", { class: "tiny", loading: "lazy", alt: "", title: nameOf(file.path), src: thumbnailURL(file, "small"), onerror: () => image.remove() });
   return image;
+}
+
+function picture(group, className, showGroup) {
+  if (group.type !== "photo") return null;
+  const file = group.files[0];
+  const image = h("img", { class: className, loading: "lazy", alt: "", title: nameOf(file.path), src: thumbnailURL(file, "small"), onerror: () => button.remove() });
+  const button = zoomButton(image, () => showGroup(group));
+  return button;
 }
