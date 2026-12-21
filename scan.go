@@ -207,14 +207,23 @@ func (s *scanner) scan(ctx context.Context, folders []string) error {
 	if _, err := s.store.Exec("DELETE FROM files WHERE scan <> ?", scan); err != nil {
 		return err
 	}
+	if _, err := s.store.Exec("DELETE FROM folders WHERE scan <> ?", scan); err != nil {
+		return err
+	}
 	return s.hashCandidates(ctx)
 }
 
 // collect stores all files of the folders. Known hashes stay valid while size and time are the same.
 func (s *scanner) collect(ctx context.Context, folders []string, scan int64) error {
 	batch := make([]foundFile, 0, 500)
+	folderBatch := []string{}
 	flush := func() error {
 		err := s.store.transaction(func(tx *sql.Tx) error {
+			for _, folder := range folderBatch {
+				if _, err := tx.Exec("INSERT INTO folders (path, scan) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET scan = excluded.scan", folder, scan); err != nil {
+					return err
+				}
+			}
 			statement, err := tx.Prepare(`INSERT INTO files (path, size, mtime, scan) VALUES (?, ?, ?, ?)
 				ON CONFLICT (path) DO UPDATE SET
 					sample = CASE WHEN size = excluded.size AND mtime = excluded.mtime THEN sample ELSE '' END,
@@ -231,7 +240,7 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 			}
 			return nil
 		})
-		batch = batch[:0]
+		batch, folderBatch = batch[:0], folderBatch[:0]
 		return err
 	}
 
@@ -250,6 +259,10 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 			if entry.IsDir() {
 				if path != folder && isSkippedFolder(entry.Name()) {
 					return fs.SkipDir
+				}
+				// The folders are noted to find the empty ones.
+				if path != folder {
+					folderBatch = append(folderBatch, path)
 				}
 				return nil
 			}

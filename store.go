@@ -91,6 +91,9 @@ var migrations = []string{`
 	);
 `, `
 	CREATE TABLE clutter (path TEXT PRIMARY KEY, kind TEXT NOT NULL, score REAL NOT NULL);
+`, `
+	CREATE TABLE folders (path TEXT PRIMARY KEY, scan INTEGER NOT NULL);
+	CREATE TABLE removed_folders (batch TEXT NOT NULL, path TEXT NOT NULL);
 `}
 
 type store struct{ *sql.DB }
