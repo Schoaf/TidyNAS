@@ -101,6 +101,12 @@ func TestRuleHandlers(t *testing.T) {
 		t.Fatalf("rules = %v, %v", rules, err)
 	}
 	expectStatus(t, send(t, handler, "GET", "/api/decisions", ""), 200)
+	// A changed rule applies to other folders.
+	changed := fmt.Sprintf(`{"first":%q,"second":%q}`, nas.path("photo"), nas.path("photo"))
+	expectStatus(t, send(t, handler, "PUT", fmt.Sprintf("/api/rules/%d", rules[0].ID), changed), 200)
+	nas.expectGroups("photo/a.jpg backup/a.jpg")
+	expectStatus(t, send(t, handler, "PUT", "/api/rules/999", changed), 404)
+	expectStatus(t, send(t, handler, "PUT", fmt.Sprintf("/api/rules/%d", rules[0].ID), body), 200)
 	expectStatus(t, send(t, handler, "DELETE", fmt.Sprintf("/api/rules/%d", rules[0].ID), ""), 200)
 	nas.expectGroups("photo/b.jpg photo/c.jpg", "photo/a.jpg backup/a.jpg")
 }

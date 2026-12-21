@@ -14,6 +14,7 @@ function render(main) {
     };
     rules.replaceChildren(data.rules.length ? h("ul", { class: "files" }, data.rules.map((rule) => h("li", {},
       h("span", { class: "grow path" }, rule.first === rule.second ? `Within ${rule.first}` : `${rule.first} and ${rule.second}`),
+      h("button", { onclick: () => showRuleDialog([rule.first, rule.second], () => run(null, load), rule) }, "Change…"),
       remove(`rules/${rule.id}`, "Remove rule")))) : "No folder rules yet.");
     groups.replaceChildren(data.groups.length ? h("ul", { class: "files" }, data.groups.map((group) => h("li", {},
       h("details", { class: "grow path" },
@@ -42,8 +43,8 @@ function render(main) {
   run(null, load);
 }
 
-/** Ask for two folders whose duplicates are fine. */
-export function showRuleDialog(folders, onSaved) {
+/** Ask for two folders whose duplicates are fine. With a rule, change that one. */
+export function showRuleDialog(folders, onSaved, rule) {
   const options = h("datalist", { id: "rule-folders" }, withParents(folders).map((folder) => h("option", { value: folder })));
   const input = (value) => h("input", { value, list: "rule-folders", required: true, placeholder: "/volume1/photo" });
   const first = input(folders[0] ?? "");
@@ -58,7 +59,8 @@ export function showRuleDialog(folders, onSaved) {
         run(save, async () => {
           problem.hidden = true;
           try {
-            await api("POST", "rules", { first: first.value.trim(), second: second.value.trim() });
+            const folders = { first: first.value.trim(), second: second.value.trim() };
+            await (rule ? api("PUT", `rules/${rule.id}`, folders) : api("POST", "rules", folders));
           } catch (error) {
             problem.textContent = error.message;
             problem.hidden = false;
@@ -69,7 +71,7 @@ export function showRuleDialog(folders, onSaved) {
         });
       },
     },
-    h("h2", {}, "Duplicates between these folders are fine"),
+    h("h2", {}, rule ? "Change: duplicates between these folders are fine" : "Duplicates between these folders are fine"),
     h("p", { class: "muted" }, "Subfolders are included. Two copies within only one of them are still shown. To allow those too, enter the same folder twice."),
     h("label", {}, "Folder", first), h("label", {}, "Other folder", second), options, problem,
     h("div", { class: "row" }, save, h("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));

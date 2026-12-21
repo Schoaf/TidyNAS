@@ -170,28 +170,63 @@ func (a *app) forgetGroup(r *http.Request) (any, error) {
 	return nil, err
 }
 
-func (a *app) addRule(r *http.Request) (any, error) {
+// readRule reads the two folders of a rule, in a fixed order.
+func readRule(r *http.Request) (first, second string, err error) {
 	var input struct{ First, Second string }
 	if err := readJSON(r, &input); err != nil {
-		return nil, err
+		return "", "", err
 	}
-	first, second := filepath.Clean(input.First), filepath.Clean(input.Second)
+	first, second = filepath.Clean(input.First), filepath.Clean(input.Second)
 	if !filepath.IsAbs(first) || !filepath.IsAbs(second) {
-		return nil, badRequest("Enter full paths, such as /volume1/photo.")
+		return "", "", badRequest("Enter full paths, such as /volume1/photo.")
 	}
 	// A rule for a folder that isn't there would never apply, for example with a path as File Station shows it.
 	for _, folder := range []string{first, second} {
 		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
-			return nil, badRequest(fmt.Sprintf("There is no folder %s. Enter the full path, such as /volume1/photo.", folder))
+			return "", "", badRequest(fmt.Sprintf("There is no folder %s. Enter the full path, such as /volume1/photo.", folder))
 		}
 	}
 	if cmp.Compare(first, second) > 0 {
 		first, second = second, first
 	}
+	return first, second, nil
+}
+
+func (a *app) addRule(r *http.Request) (any, error) {
+	first, second, err := readRule(r)
+	if err != nil {
+		return nil, err
+	}
 	defer a.groups.decisionsChanged()
-	_, err := a.store.Exec("INSERT INTO folder_rules (first, second, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
+	_, err = a.store.Exec("INSERT INTO folder_rules (first, second, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
 		first, second, time.Now().Unix())
 	return nil, err
+}
+
+// changeRule gives a rule other folders. If the same rule exists already, the two become one.
+func (a *app) changeRule(r *http.Request) (any, error) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		return nil, badRequest("Unknown rule.")
+	}
+	first, second, err := readRule(r)
+	if err != nil {
+		return nil, err
+	}
+	defer a.groups.decisionsChanged()
+	return nil, a.store.transaction(func(tx *sql.Tx) error {
+		if _, err := tx.Exec("DELETE FROM folder_rules WHERE first = ? AND second = ? AND id <> ?", first, second, id); err != nil {
+			return err
+		}
+		result, err := tx.Exec("UPDATE folder_rules SET first = ?, second = ? WHERE id = ?", first, second, id)
+		if err != nil {
+			return err
+		}
+		if count, err := result.RowsAffected(); err != nil || count == 0 {
+			return cmp.Or(err, error(userError{http.StatusNotFound, "This rule no longer exists."}))
+		}
+		return nil
+	})
 }
 
 func (a *app) removeRule(r *http.Request) (any, error) {

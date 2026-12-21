@@ -163,6 +163,7 @@ func (a *app) handler() http.Handler {
 	private("POST /api/quarantine/delete", a.deleteForever)
 	private("GET /api/decisions", a.listDecisions)
 	private("POST /api/rules", a.addRule)
+	private("PUT /api/rules/{id}", a.changeRule)
 	private("DELETE /api/rules/{id}", a.removeRule)
 
 	return mux
