@@ -106,6 +106,10 @@ export function pager(list, noun, loadPage) {
     const current = ++request;
     isLoading = true;
     status.hidden = false;
+    // A new list loads above the old one, which fades until it is replaced; more items load below.
+    if (isMore) list.after(status);
+    else list.before(status);
+    list.classList.toggle("stale", !isMore);
     if (isMore) more.hidden = true;
     label.textContent = `Loading ${isMore ? "more " : ""}${noun}…`;
     clearTimeout(slowTimer);
@@ -125,6 +129,7 @@ export function pager(list, noun, loadPage) {
       if (current === request) {
         isLoading = false;
         status.hidden = true;
+        list.classList.remove("stale");
         clearTimeout(slowTimer);
       }
     }
