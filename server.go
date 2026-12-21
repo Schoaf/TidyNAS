@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"path/filepath"
 	"sync"
 	"time"
 )
@@ -152,6 +153,7 @@ func (a *app) handler() http.Handler {
 	private("DELETE /api/similar/keep/{id}", a.forgetSimilar)
 	private("GET /api/space", a.showSpace)
 	private("GET /api/space/files", a.listLargest)
+	private("GET /api/space/folder", func(r *http.Request) (any, error) { return a.store.sizeOf(filepath.Clean(r.URL.Query().Get("path"))) })
 	private("GET /api/photos", a.listPhotos)
 	private("GET /api/clutter", a.listClutter)
 	private("GET /api/photos/folders", func(*http.Request) (any, error) { return a.store.photoFolders() })

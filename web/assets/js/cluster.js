@@ -5,7 +5,7 @@ import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
 import { renameButton } from "./rename.js";
-import { foldButton, formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
+import { api, foldButton, formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
 
 const maxPreviews = 10;
 const maxOpenFiles = 50;
@@ -67,6 +67,16 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
     for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
     folderOptions.forEach((option, index) => { option.hidden = !isFolderOffered(index); });
   };
+  // A folder with files that are only there can still go as a whole, when those files aren't needed.
+  const removeFolder = async (path) => {
+    const size = await api("GET", `space/folder?${new URLSearchParams({ path })}`);
+    const what = `“${nameOf(path)}” with all ${formatCount(size.files, "file")} (${formatSize(size.size)}), also those in subfolders`;
+    if (!confirm(`Move ${what} to the quarantine? You can restore it from there.`)) return false;
+    // A cluster of two folders is settled then. With more, the others are shown again as they are now.
+    await cleanUp({ folders: [size], emptyFolders: [path] }, folders.length > 2 ? reload : afterCleanup);
+    if (folders.length <= 2) panel.remove();
+    return true;
+  };
   // The copies of one file large, side by side, with those that would go marked.
   const showGroup = (group) => {
     const going = groupBoxes[groups.indexOf(group)].checked ? removedFiles(group) : [];
@@ -104,7 +114,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
       if (isComplete) note.textContent = "Everything in here is also in a kept folder";
       else if (isListed) {
         note.replaceChildren(h("button", {
-          class: "link", title: "Show these files", onclick: () => showOnlyHere(folder.path, onlyHere),
+          class: "link", title: "Show these files", onclick: () => showOnlyHere(folder.path, onlyHere, removeFolder),
         }, `${formatCount(onlyHere.length, "other file")} only here`));
       }
       else note.textContent = `${formatCount(folder.onlyHereCount, "file")} not in all of these folders`;
@@ -244,7 +254,11 @@ function picture(group, className, showGroup) {
 }
 
 /** The files of a folder that the kept folders miss, for example photos that were sorted out there on purpose. */
-function showOnlyHere(folder, files) {
+function showOnlyHere(folder, files, removeFolder) {
+  const remove = h("button", {
+    class: "danger", title: "For example when these are unsorted files that are not needed",
+    onclick: () => run(remove, async () => { if (await removeFolder(folder)) dialog.close(); }),
+  }, "Remove the whole folder…");
   const dialog = h("dialog", { class: "only-here", onclose: () => dialog.remove() },
     h("h2", {}, `${formatCount(files.length, "file")} only in `, h("span", { class: "path" }, nameOf(folder)), " ", fileStationLink(`${folder}/`)),
     h("p", { class: "muted path" }, folder),
@@ -256,7 +270,7 @@ function showOnlyHere(folder, files) {
         : h("span", { class: "thumb placeholder" }, nameOf(file.path).split(".").pop().toUpperCase()),
       h("div", { class: "path" }, h("strong", {}, nameOf(file.path)), " ", fileStationLink(file.path)),
       h("div", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleString()}`)))),
-    h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: () => dialog.close() }, "Close")));
+    h("div", { class: "row" }, remove, h("span", { class: "grow" }), h("button", { onclick: () => dialog.close() }, "Close")));
   document.body.append(dialog);
   dialog.showModal();
 }
