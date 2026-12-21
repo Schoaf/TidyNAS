@@ -70,12 +70,12 @@ function render(main) {
   const hint = h("p", { class: "muted" });
   const summary = h("p", { class: "muted" });
   const list = h("div");
-  const pages = pager(list, "similar files", async (isMore, isCurrent) => {
-    const query = new URLSearchParams({ kind: kind.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: 20 });
+  const pages = pager(list, "similar files", async (isMore, isCurrent, isSummaryOnly) => {
+    const query = new URLSearchParams({ kind: kind.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: isSummaryOnly ? 1 : 20 });
     const page = await api("GET", `similar?${query}`);
     if (!isCurrent()) return 0;
-    if (!isMore) list.replaceChildren();
-    list.append(...page.groups.map((group) => groupPanel(group, reload)));
+    if (!isSummaryOnly && !isMore) list.replaceChildren();
+    if (!isSummaryOnly) list.append(...page.groups.map((group) => groupPanel(group, reload, pages.afterCleanup)));
     hint.textContent = kinds[kind.value].hint + (kind.value === "video" && !analysis.hasFFmpeg()
       ? " FFmpeg was not found on this NAS. To compare pictures from inside videos, install the package FFmpeg from SynoCommunity and scan again." : "");
     summary.textContent = page.total
@@ -90,7 +90,7 @@ function render(main) {
   folder.addEventListener("change", reload);
 
   const scan = scanPanel(() => analysis.refresh());
-  const analysis = analysisPanel(reload);
+  const analysis = analysisPanel(() => pages.offerReload("New similar files were found."));
   main.append(h("h1", {}, "Similar files"), scan.element, analysis.element, h("div", { class: "row" }, kind, folder, text), hint, summary, list, pages.status, pages.more);
   run(null, async () => {
     const shares = await api("GET", "shares");
@@ -136,7 +136,7 @@ function analysisPanel(onFinished) {
 
 const refOf = ({ path, version }) => ({ path, version });
 
-function groupPanel(group, reload) {
+function groupPanel(group, reload, afterCleanup) {
   const { files, keepReason } = group;
   const { hasPictures } = kinds[group.kind];
   const boxes = files.map((file) => h("input", { type: "checkbox", checked: true, "aria-label": `Keep ${file.path}`, onchange: () => update() }));
@@ -156,7 +156,7 @@ function groupPanel(group, reload) {
     class: "primary",
     onclick: () => run(remove, async () => {
       const { keep, removed } = split();
-      await cleanUp({ similar: [{ keep: keep.map(refOf), remove: removed.map(refOf) }] }, reload);
+      await cleanUp({ similar: [{ keep: keep.map(refOf), remove: removed.map(refOf) }] }, afterCleanup);
       panel.remove();
     }).then(update),
   });

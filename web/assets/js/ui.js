@@ -88,8 +88,9 @@ export const formatCount = (count, noun, plural = `${noun}s`) => `${count.toLoca
 
 /**
  * Loads a list page by page. A spinner shows while a page loads, and the next page comes
- * when the end of the list scrolls into view. loadPage(isMore, isCurrent) shows a page and
+ * when the end of the list scrolls into view. loadPage(isMore, isCurrent, isSummaryOnly) shows a page and
  * returns how many items there are in all; it must show nothing once isCurrent() is false.
+ * With isSummaryOnly it only updates the counts above the list.
  */
 export function pager(list, noun, loadPage) {
   const label = h("span");
@@ -135,10 +136,24 @@ export function pager(list, noun, loadPage) {
     }
   };
   more.addEventListener("click", () => run(more, () => load(true)));
+  const reload = () => run(null, () => load(false));
   return {
     status,
     more,
-    reload: () => run(null, () => load(false)),
+    reload,
+    // After a cleanup its items are already gone from the list. Loading it again would move what is on screen.
+    afterCleanup: (result, isUndo) => {
+      if (isUndo || result.failed.length) return reload();
+      return run(null, async () => {
+        const total = await loadPage(false, () => true, true);
+        if (!isLoading) more.hidden = list.children.length >= total;
+      });
+    },
+    // New results don't replace the list while it is being read.
+    offerReload: (message) => {
+      if (!list.children.length) return reload();
+      toast(message, { action: "Show", onAction: reload });
+    },
     stop: () => { request++; observer.disconnect(); clearTimeout(slowTimer); },
   };
 }

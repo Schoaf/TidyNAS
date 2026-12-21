@@ -37,7 +37,7 @@ export async function cleanUp(request, onSettled) {
         const restored = await waitForBatch(undo.batch);
         showFailures(restored, "restored");
         toast(`${formatCount(restored.done + restored.moved, "file")} restored.`);
-        onSettled?.(restored);
+        onSettled?.(restored, true);
       }),
     });
   }).catch((error) => toast(error.message, { isError: true }));

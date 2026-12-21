@@ -18,12 +18,15 @@ function render(main) {
   const text = h("input", { type: "search", placeholder: "Name or folder", "aria-label": "Name or folder" });
   const summary = h("p", { class: "muted" });
   const list = h("div");
-  const pages = pager(list, "duplicates", async (isMore, isCurrent) => {
-    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: 20 });
+  const pages = pager(list, "duplicates", async (isMore, isCurrent, isSummaryOnly) => {
+    const query = new URLSearchParams({ type: type.value, folder: folder.value, text: text.value, offset: isMore ? list.children.length : 0, limit: isSummaryOnly ? 1 : 20 });
     const page = await api("GET", `clusters?${query}`);
     if (!isCurrent()) return 0;
-    if (!isMore) list.replaceChildren();
-    list.append(...page.clusters.map((cluster) => (cluster.groups.length > 1 ? clusterPanel(cluster, reload) : groupPanel(cluster.groups[0], reload))));
+    if (!isSummaryOnly && !isMore) list.replaceChildren();
+    if (!isSummaryOnly) {
+      list.append(...page.clusters.map((cluster) => (cluster.groups.length > 1
+        ? clusterPanel(cluster, reload, pages.afterCleanup) : groupPanel(cluster.groups[0], reload, pages.afterCleanup))));
+    }
     summary.textContent = page.total
       ? `${formatCount(page.groups, "duplicate group")}, up to ${formatSize(page.reclaimable)} could be freed. Checked files stay, the others go to quarantine.`
       : "No duplicates to show.";
@@ -35,7 +38,7 @@ function render(main) {
   let timer;
   text.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(reload, 300); });
 
-  const scan = scanPanel(reload);
+  const scan = scanPanel(() => pages.offerReload("The scan has finished."));
   main.append(h("h1", {}, "Duplicates"), scan.element, h("div", { class: "row" }, type, folder, text), summary, list, pages.status, pages.more);
   run(null, async () => {
     const shares = await api("GET", "shares");
@@ -49,7 +52,7 @@ function render(main) {
   return () => { pages.stop(); scan.stop(); clearTimeout(timer); };
 }
 
-function groupPanel(group, reload) {
+function groupPanel(group, reload, afterCleanup) {
   const keep = h("button", {
     title: "These copies are there on purpose. Hide them until another copy turns up.",
     onclick: () => run(keep, async () => {
@@ -73,7 +76,7 @@ function groupPanel(group, reload) {
       const paths = removed();
       const hasNone = paths.length === boxes.length;
       if (hasNone && !confirm("No copy is marked to keep. Remove all of them?")) return;
-      await cleanUp({ groups: [{ hash: group.hash, remove: paths, allowNone: hasNone }] }, reload);
+      await cleanUp({ groups: [{ hash: group.hash, remove: paths, allowNone: hasNone }] }, afterCleanup);
       panel.remove();
     }).then(update),
   });

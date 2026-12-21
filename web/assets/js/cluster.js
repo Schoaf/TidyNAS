@@ -12,7 +12,7 @@ const maxOpenFiles = 50;
 const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/"));
 const nameOf = (path) => path.split("/").pop();
 
-export function clusterPanel({ folders, groups, keepReason }, reload) {
+export function clusterPanel({ folders, groups, keepReason }, reload, afterCleanup = reload) {
   const paths = folders.map((folder) => folder.path);
   const isOneFolder = folders.length === 1;
   const comparison = compareFiles(paths.map((path) => ({ path: `${path}/`, modified: 0 })));
@@ -54,7 +54,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
   const clean = h("button", {
     class: "primary",
     onclick: () => run(clean, async () => {
-      await cleanUp(request(), reload);
+      await cleanUp(request(), afterCleanup);
       panel.remove();
     }).then(updateButton),
   });
