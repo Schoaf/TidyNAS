@@ -23,6 +23,11 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
     type: "checkbox", "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => { updateParts(); updateButton(); },
   }));
   const folderMarks = folders.map(() => trashMark());
+  // A folder whose files all go can go with them. The server removes it only if nothing else is left in it.
+  const isEmptied = folders.map(() => false);
+  const folderBoxes = paths.map((path) => h("input", { type: "checkbox", checked: true, "aria-label": `Also remove the folder ${path}`, onchange: () => updateButton() }));
+  const folderOptions = folderBoxes.map((box) => h("label", { class: "compare", hidden: true }, box, " Also remove the folder"));
+  const isFolderOffered = (index) => isEmptied[index] && !keepBoxes[index].checked && groupBoxes.every((box) => box.checked);
   const fileMarks = []; // {mark, group, file, index}, filled when a list of files opens
   const moving = h("div");
   let moves = []; // {box, file}
@@ -41,6 +46,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
         .map((group) => ({ hash: group.hash, remove: removedFiles(group).map((file) => file.path) }))
         .filter((group) => group.remove.length),
       moves: moves.filter(({ box }) => box.checked).map(({ file }) => ({ path: file.path, version: file.version, folder: target })),
+      emptyFolders: paths.filter((_, index) => isFolderOffered(index) && folderBoxes[index].checked),
     };
   };
 
@@ -58,6 +64,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       mark.hidden = keepBoxes[index].checked || ![...goes].some((file) => folderOf(file) === paths[index]);
     });
     for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
+    folderOptions.forEach((option, index) => { option.hidden = !isFolderOffered(index); });
   };
   // The copies of one file large, side by side, with those that would go marked.
   const showGroup = (group) => {
@@ -72,9 +79,10 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
   };
   const updateButton = () => {
     updateMarks();
-    const { groups: chosen, moves: movedFiles } = request();
+    const { groups: chosen, moves: movedFiles, emptyFolders } = request();
     const count = chosen.reduce((sum, group) => sum + group.remove.length, 0);
-    clean.textContent = movedFiles.length ? `Remove ${count}, move ${movedFiles.length}` : `Remove ${count}`;
+    clean.textContent = [`Remove ${count}`, emptyFolders.length && formatCount(emptyFolders.length, "folder"), movedFiles.length && `move ${movedFiles.length}`]
+      .filter(Boolean).join(", ");
     clean.disabled = !keptFolders().length || !(count + movedFiles.length);
   };
 
@@ -84,11 +92,13 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
     folders.forEach((folder, index) => {
       const note = notes[index];
       note.hidden = isOneFolder || !kept.length || keepBoxes[index].checked;
+      isEmptied[index] = false;
       if (note.hidden) return;
       const isListed = folder.onlyHere.length === folder.onlyHereCount;
       const onlyHere = folder.onlyHere.filter((file) => !kept.some((path) => file.in.includes(path)));
       missing.push(...onlyHere);
       const isComplete = isListed && !onlyHere.length;
+      isEmptied[index] = isComplete;
       note.className = `compare ${isComplete ? "same" : "similar"}`;
       if (isComplete) note.textContent = "Everything in here is also in a kept folder";
       else if (isListed) note.textContent = `${formatCount(onlyHere.length, "other file")} only here`;
@@ -138,7 +148,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
     h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
       h("label", { class: "grow path" }, keepBoxes[index], " ", folderMarks[index], isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`)),
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
-      notes[index],
+      notes[index], folderOptions[index],
       h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),
     sections.map((section) => section.element), moving);
   panel.addEventListener("part-changed", () => updateButton());

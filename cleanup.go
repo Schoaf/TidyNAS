@@ -38,6 +38,8 @@ type cleanupRequest struct {
 	Moves   []moveRequest    `json:"moves"`
 	Similar []similarCleanup `json:"similar"`
 	Folders []folderSize     `json:"folders"` // to remove with everything in them
+	// EmptyFolders are removed after the files, but only if nothing but leftovers is left in them.
+	EmptyFolders []string `json:"emptyFolders"`
 }
 
 type cleanupFailure struct {
@@ -227,6 +229,14 @@ func (c *cleaner) clean(request cleanupRequest) string {
 			}
 			result.Done++
 		}
+		for _, folder := range request.EmptyFolders {
+			if err := c.removeEmptyFolder(folder, result.Batch); err != nil {
+				if errors.Is(err, errNotEmpty) {
+					err = errFolderNotEmpty
+				}
+				result.fail(folder, err)
+			}
+		}
 		for _, photo := range request.Keep {
 			if _, err := c.store.Exec(`INSERT INTO reviewed (path, version, batch) VALUES (?, ?, ?)
 				ON CONFLICT (path) DO UPDATE SET version = excluded.version, batch = excluded.batch`,
@@ -237,6 +247,8 @@ func (c *cleaner) clean(request cleanupRequest) string {
 	}
 	return c.enqueue(job)
 }
+
+var errFolderNotEmpty = userError{message: "The folder stays, because other files are still in it."}
 
 var errNoOtherCopy = userError{message: "Not removed, because no other intact copy was found."}
 
@@ -463,7 +475,8 @@ func (c *cleaner) restore(filter quarantineFilter, isUndo bool) string {
 		}
 		_, err := c.store.Exec("DELETE FROM reviewed WHERE batch = ?", filter.Batch)
 		_, keptError := c.store.Exec("DELETE FROM similar_kept WHERE batch = ?", filter.Batch)
-		return errors.Join(err, keptError)
+		_, folderError := c.restoreEmptyFolders(filter.Batch)
+		return errors.Join(err, keptError, folderError)
 	}
 	return c.forEach(filter, after, func(item quarantined) error {
 		if err := os.MkdirAll(filepath.Dir(item.Original), 0o755); err != nil {

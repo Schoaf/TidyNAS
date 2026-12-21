@@ -274,3 +274,29 @@ func TestNoCleanupWhileScanning(t *testing.T) {
 	nas.scanner.update(func(state *scanState) { state.IsRunning = false })
 	expectStatus(t, send(t, handler, "POST", "/api/cleanup", `{}`), 200)
 }
+
+func TestRemoveEmptiedFolder(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("photo/a.jpg", "same")
+	nas.write("photo/copy/a.jpg", "same")
+	nas.write("photo/copy/.DS_Store", "x")
+	nas.write("photo/b.jpg", "other")
+	nas.write("photo/mixed/b.jpg", "other")
+	nas.write("photo/mixed/own.txt", "only here")
+	nas.scan()
+	group := func(name string) groupCleanup {
+		return groupCleanup{Hash: nas.hashOf(name), Remove: []string{nas.path(name)}}
+	}
+	batch := nas.cleaner.clean(cleanupRequest{
+		Groups:       []groupCleanup{group("photo/copy/a.jpg"), group("photo/mixed/b.jpg")},
+		EmptyFolders: []string{nas.path("photo/copy"), nas.path("photo/mixed")},
+	})
+	result := nas.result(batch)
+	if result.Done != 2 || len(result.Failed) != 1 || result.Failed[0].Message != errFolderNotEmpty.Error() {
+		t.Errorf("result = %+v, want 2 done and the mixed folder kept", result)
+	}
+	nas.expectFiles(map[string]bool{"photo/copy": false, "photo/mixed/own.txt": true, "photo/mixed/b.jpg": false})
+
+	nas.expectResult(nas.cleaner.restore(quarantineFilter{Batch: batch}, true), 2, 0)
+	nas.expectFiles(map[string]bool{"photo/copy/a.jpg": true, "photo/mixed/b.jpg": true})
+}
