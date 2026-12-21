@@ -37,6 +37,7 @@ type scanState struct {
 	Result         string   `json:"result"` // done, paused, failed; stopped in older versions
 	// The folders of this scan. A paused one continues only with the same folders.
 	Folders  []string  `json:"folders"`
+	Started  time.Time `json:"started"` // this part, after a pause
 	Finished time.Time `json:"finished"`
 }
 
@@ -101,6 +102,7 @@ func (s *scanner) start(folders []string, isFresh bool) error {
 	} else {
 		s.state = scanState{IsRunning: true, Phase: "files", UnknownFolders: []string{}, Folders: folders}
 	}
+	s.state.Started = time.Now()
 	go func() {
 		defer close(s.done)
 		defer cancel()

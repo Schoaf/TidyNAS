@@ -29,12 +29,14 @@ func (s schedule) next(after time.Time) time.Time {
 // automation is what TidyNAS does without being asked.
 type automation struct {
 	Schedule schedule `json:"schedule"`
+	// Notify administrators in DSM when a long scan or analysis has finished.
+	Notify bool `json:"notify"`
 }
 
 const checkScheduleEvery = time.Minute
 
 func (a *app) automation() (automation, error) {
-	settings := automation{Schedule: schedule{Hour: 3}} // at night
+	settings := automation{Schedule: schedule{Hour: 3}, Notify: true} // at night
 	return settings, a.store.setting("automation", &settings)
 }
 
@@ -83,6 +85,8 @@ func (a *app) startScheduledScan(now time.Time) error {
 type automationAnswer struct {
 	automation
 	NextScan time.Time `json:"nextScan,omitzero"`
+	// Why DSM did not show the last notification.
+	NotifyProblem string `json:"notifyProblem,omitempty"`
 }
 
 func (a *app) showAutomation(*http.Request) (any, error) {
@@ -94,7 +98,7 @@ func (a *app) showAutomation(*http.Request) (any, error) {
 	if err := a.store.setting("last_scheduled_scan", &last); err != nil {
 		return nil, err
 	}
-	return automationAnswer{settings, settings.Schedule.next(last)}, nil
+	return automationAnswer{settings, settings.Schedule.next(last), a.notifyProblem()}, nil
 }
 
 func (a *app) saveAutomation(r *http.Request) (any, error) {

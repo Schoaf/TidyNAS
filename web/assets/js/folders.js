@@ -6,34 +6,41 @@ export const folders = { title: "Folders", render };
 
 const weekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
-/** When TidyNAS scans by itself. */
+/** When TidyNAS scans by itself, and whether it tells the administrators in DSM. */
 function automationPanel() {
   const every = h("select", { "aria-label": "Scan automatically" },
     h("option", { value: "" }, "Only when I start it"), h("option", { value: "day" }, "Every day"), h("option", { value: "week" }, "Every week"));
   const weekday = h("select", { "aria-label": "Weekday" }, weekdays.map((name, index) => h("option", { value: index }, `on ${name}`)));
   const hour = h("select", { "aria-label": "Hour" }, Array.from({ length: 24 }, (_, index) => h("option", { value: index }, `at ${String(index).padStart(2, "0")}:00`)));
+  const notify = h("input", { type: "checkbox" });
   const next = h("p", { class: "muted" });
+  const problem = h("p", { class: "error", hidden: true });
 
   const show = (settings) => {
     every.value = settings.schedule.every;
     weekday.value = settings.schedule.weekday;
     hour.value = settings.schedule.hour;
+    notify.checked = settings.notify;
     weekday.hidden = every.value !== "week";
     hour.hidden = !every.value;
     next.textContent = settings.nextScan
       ? `Next scan: ${new Date(settings.nextScan).toLocaleString(undefined, { dateStyle: "full", timeStyle: "short" })}, in the time of the NAS. A paused scan continues then.`
       : "";
+    problem.hidden = !settings.notifyProblem;
+    problem.textContent = `DSM did not show the last notification: ${settings.notifyProblem}`;
   };
   const save = (control) => run(control, async () => show(await api("PUT", "automation", {
-    schedule: { every: every.value, weekday: Number(weekday.value), hour: Number(hour.value) },
+    schedule: { every: every.value, weekday: Number(weekday.value), hour: Number(hour.value) }, notify: notify.checked,
   })));
-  for (const control of [every, weekday, hour]) control.addEventListener("change", () => save(control));
+  for (const control of [every, weekday, hour, notify]) control.addEventListener("change", () => save(control));
   run(null, async () => show(await api("GET", "automation")));
 
   return h("section", { class: "panel" },
     h("h2", {}, "Automatic scan"),
     h("div", { class: "row" }, "Scan", every, weekday, hour),
-    next);
+    next,
+    h("label", { class: "row" }, notify, "Notify the administrators in DSM when a scan or the look into new photos, videos and music took longer than 5 minutes"),
+    problem);
 }
 
 function render(main) {

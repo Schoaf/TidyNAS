@@ -1,0 +1,5 @@
+[notify]
+title="TidyNAS"
+scan_done="The scan is finished. Open TidyNAS to see what it found."
+scan_failed="The scan failed. The log of the package has the details."
+analysis_done="TidyNAS has looked into the new photos, videos and music. Similar files are ready to review."

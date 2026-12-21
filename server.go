@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"time"
 )
 
 type app struct {
@@ -32,6 +33,11 @@ func newApp(volumes, dataFolder string) (*app, error) {
 	}
 	a := &app{auth: newAuth(), volumes: volumes, store: store, groups: &groupIndex{store: store}}
 	a.analyzer = &analyzer{store: store}
+	a.analyzer.onDone = func(state analysisState) {
+		if state.Result == "done" {
+			a.notify(notifyAnalysisDone, time.Since(state.Started))
+		}
+	}
 	a.scanner, err = newScanner(store, a.afterScan)
 	if err != nil {
 		return nil, errors.Join(err, store.Close())
@@ -62,6 +68,12 @@ func (a *app) close() error {
 
 func (a *app) afterScan() {
 	a.groups.invalidate()
+	switch state := a.scanner.current(); state.Result {
+	case "done":
+		a.notify(notifyScanDone, time.Since(state.Started))
+	case "failed":
+		a.notify(notifyScanFailed, time.Since(state.Started))
+	}
 	if a.scanner.current().Result == "done" {
 		a.analyzer.start()
 	}

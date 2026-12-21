@@ -36,16 +36,18 @@ type details struct {
 }
 
 type analysisState struct {
-	IsRunning bool   `json:"isRunning"`
-	Kind      string `json:"kind"`
-	Done      int    `json:"done"`
-	Total     int    `json:"total"`
-	Result    string `json:"result"` // done, stopped, failed
+	IsRunning bool      `json:"isRunning"`
+	Kind      string    `json:"kind"`
+	Done      int       `json:"done"`
+	Total     int       `json:"total"`
+	Result    string    `json:"result"` // done, stopped, failed
+	Started   time.Time `json:"started"`
 }
 
 // analyzer looks into the files after a scan. That can take hours, so files can be cleaned up meanwhile.
 type analyzer struct {
-	store *store
+	store  *store
+	onDone func(analysisState)
 
 	mutex  sync.Mutex
 	state  analysisState
@@ -94,7 +96,7 @@ func (a *analyzer) start() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.cancel, a.done = cancel, make(chan struct{})
-	a.state = analysisState{IsRunning: true}
+	a.state = analysisState{IsRunning: true, Started: time.Now()}
 	go func() {
 		defer close(a.done)
 		defer cancel()
@@ -111,6 +113,9 @@ func (a *analyzer) start() {
 				state.Result = "failed"
 			}
 		})
+		if a.onDone != nil {
+			a.onDone(a.current())
+		}
 	}()
 }
 

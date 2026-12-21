@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -70,5 +72,39 @@ func TestScheduledScan(t *testing.T) {
 	done := nas.scanner.done
 	if err := nas.startScheduledScan(due.Add(time.Minute)); err != nil || nas.scanner.done != done {
 		t.Errorf("started again: %v", err)
+	}
+}
+
+func TestNotify(t *testing.T) {
+	nas := newTestNAS(t)
+	folder := t.TempDir()
+	calls := filepath.Join(folder, "calls")
+	script := filepath.Join(folder, "synodsmnotify")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\n[ \"$5\" != TidyNAS:notify:scan_failed ] || { echo refused; exit 3; }\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	original := dsmNotify
+	dsmNotify = script
+	t.Cleanup(func() { dsmNotify = original })
+
+	nas.notify(notifyScanDone, time.Minute) // too short to be worth it
+	nas.notify(notifyScanDone, time.Hour)
+	if err := nas.store.setSetting("automation", automation{Notify: false}); err != nil {
+		t.Fatal(err)
+	}
+	nas.notify(notifyAnalysisDone, time.Hour)
+	data, _ := os.ReadFile(calls)
+	if got := strings.TrimSpace(string(data)); got != "-c SYNO.SDS.TidyNAS.Application @administrators TidyNAS:notify:title TidyNAS:notify:scan_done" {
+		t.Errorf("calls = %q", got)
+	}
+	if problem := nas.notifyProblem(); problem != "" {
+		t.Errorf("problem = %q", problem)
+	}
+	if err := nas.store.setSetting("automation", automation{Notify: true}); err != nil {
+		t.Fatal(err)
+	}
+	nas.notify(notifyScanFailed, time.Hour)
+	if problem := nas.notifyProblem(); !strings.Contains(problem, "refused") {
+		t.Errorf("problem = %q", problem)
 	}
 }

@@ -9,7 +9,9 @@
       "allowMultiInstance": false,
       "allowStandalone": true,
       "allUsers": false,
-      "depend": ["SYNO.SDS.TidyNAS.MainWindow"]
+      "depend": ["SYNO.SDS.TidyNAS.MainWindow"],
+      "texts": "texts",
+      "preloadTexts": ["notify:title", "notify:scan_done", "notify:scan_failed", "notify:analysis_done"]
     },
     "SYNO.SDS.TidyNAS.MainWindow": {
       "type": "lib",
