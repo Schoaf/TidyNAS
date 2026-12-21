@@ -1,7 +1,7 @@
 import { cleanUp } from "./cleanup.js";
 import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { fileStationLink } from "./dsm.js";
-import { api, formatCount, formatSize, h, run, thumbnailURL, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, loadingIndicator, run, thumbnailURL, toast } from "./ui.js";
 
 export const review = { title: "Photo review", render };
 
@@ -189,8 +189,21 @@ function render(main) {
     dialog.focus();
   };
 
+  const loading = loadingIndicator("Loading photos…");
   const load = async () => {
     const current = ++request;
+    loading.start();
+    grid.classList.add("stale");
+    try {
+      await showPage(current);
+    } finally {
+      if (current === request) {
+        loading.stop();
+        grid.classList.remove("stale");
+      }
+    }
+  };
+  const showPage = async (current) => {
     const query = isDuplicates()
       ? `groups?${new URLSearchParams({ type: "photo", offset, limit: groupsPerPage })}`
       : isClutter() ? `clutter?${new URLSearchParams({ kind: mode.value, offset, limit: photosPerPage })}`
@@ -260,7 +273,14 @@ function render(main) {
   }).then(update));
   mode.addEventListener("change", () => run(null, async () => {
     folder.hidden = mode.value !== "folder";
-    if (!folder.hidden) await loadFolders();
+    if (!folder.hidden) {
+      loading.start();
+      try {
+        await loadFolders();
+      } finally {
+        loading.stop();
+      }
+    }
     offset = 0;
     await load();
   }));
@@ -273,6 +293,7 @@ function render(main) {
     h("h1", {}, "Photo review"),
     h("div", { class: "row" }, mode, folder, h("label", { class: "row" }, "Size", size)),
     hint,
+    loading.element,
     h("p", { class: "muted" }, "Space: large preview · Arrows: move · Enter: keep or remove · Shift+click: several at once"),
     grid, bar,
   );

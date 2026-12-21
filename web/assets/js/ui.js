@@ -86,6 +86,26 @@ export function formatSize(bytes) {
 
 export const formatCount = (count, noun, plural = `${noun}s`) => `${count.toLocaleString("en")} ${count === 1 ? noun : plural}`;
 
+/** A spinner with a text, for a page that loads in one go. Shown with start(), hidden with stop(). */
+export function loadingIndicator(text) {
+  const label = h("span");
+  const element = h("p", { class: "loading muted", role: "status", hidden: true }, h("span", { class: "spinner", "aria-hidden": "true" }), label);
+  let slowTimer;
+  return {
+    element,
+    start() {
+      label.textContent = text;
+      element.hidden = false;
+      clearTimeout(slowTimer);
+      slowTimer = setTimeout(() => { label.textContent += " Right after a scan, a cleanup or an update this takes longer."; }, 3000);
+    },
+    stop() {
+      element.hidden = true;
+      clearTimeout(slowTimer);
+    },
+  };
+}
+
 /**
  * Loads a list page by page. A spinner shows while a page loads, and the next page comes
  * when the end of the list scrolls into view. loadPage(isMore, isCurrent, isSummaryOnly) shows a page and
