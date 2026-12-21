@@ -33,8 +33,10 @@ type scanState struct {
 	FilesSampled   int      `json:"filesSampled"`
 	BytesToRead    int64    `json:"bytesToRead"`
 	BytesRead      int64    `json:"bytesRead"`
-	Unreadable     int      `json:"unreadable"`
-	Result         string   `json:"result"` // done, paused, failed; stopped in older versions
+	// IsFinding is true while a step looks in the index for the files it has to read.
+	IsFinding  bool   `json:"isFinding"`
+	Unreadable int    `json:"unreadable"`
+	Result     string `json:"result"` // done, paused, failed; stopped in older versions
 	// The folders of this scan. A paused one continues only with the same folders.
 	Folders  []string  `json:"folders"`
 	Started  time.Time `json:"started"` // this part, after a pause
@@ -463,11 +465,18 @@ func (s *scanner) hashCandidates(ctx context.Context) error {
 	}
 	for index, step := range steps[first:] {
 		index += first
+		isSample := index == 0
+		// Finding the files takes a while in a large index, and is part of the step.
+		phase := "hashes"
+		if isSample {
+			phase = "samples"
+		}
+		s.update(func(state *scanState) { state.Phase, state.IsFinding = phase, true })
 		files, err := s.queryFiles(step.query)
+		s.update(func(state *scanState) { state.IsFinding = false })
 		if err != nil {
 			return err
 		}
-		isSample := index == 0
 		var total int64
 		for _, file := range files {
 			total += file.size

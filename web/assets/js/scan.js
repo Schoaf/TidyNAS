@@ -84,14 +84,14 @@ const steps = [
   {
     name: "Quick check",
     description: "Only files of the same size can be identical. Reads the start and the end of those, which rules out most of them.",
-    progress: ({ filesSampled, filesToSample }) => ({
+    progress: ({ filesSampled, filesToSample, isFinding }) => (isFinding ? { text: "finding files of the same size…" } : {
       text: `${filesSampled.toLocaleString("en")} of ${formatCount(filesToSample, "file")}`, part: filesToSample ? filesSampled / filesToSample : 1,
     }),
   },
   {
     name: "Full comparison",
     description: "Reads the remaining files completely and compares their checksums. Files that did not change since the last scan are skipped.",
-    progress: ({ bytesRead, bytesToRead }) => ({
+    progress: ({ bytesRead, bytesToRead, isFinding }) => (isFinding ? { text: "finding files with the same start and end…" } : {
       text: `${formatSize(bytesRead)} of ${formatSize(bytesToRead)}`, part: bytesToRead ? Math.min(1, bytesRead / bytesToRead) : 1,
     }),
   },
