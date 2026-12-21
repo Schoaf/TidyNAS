@@ -4,7 +4,7 @@ import { comparisonBadges, compareFiles, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, pager, run, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, pager, run, toast, trashMark } from "./ui.js";
 
 export const duplicates = { title: "Duplicates", render };
 
@@ -62,6 +62,8 @@ function groupPanel(group, reload) {
   const boxes = group.files.map((file, index) => h("input", {
     type: "checkbox", value: file.path, checked: index === 0, "aria-label": `Keep ${file.path}`, onchange: () => update(),
   }));
+  const marks = group.files.map(() => trashMark());
+  const rows = [];
   const removed = () => boxes.filter((box) => !box.checked).map((box) => box.value);
   const remove = h("button", {
     class: "primary",
@@ -77,6 +79,10 @@ function groupPanel(group, reload) {
     const count = removed().length;
     remove.textContent = `Remove ${count}`;
     remove.disabled = !count;
+    boxes.forEach((box, index) => {
+      marks[index].hidden = box.checked;
+      rows[index]?.classList.toggle("goes", !box.checked);
+    });
   };
   const comparison = compareFiles(group.files);
   const panel = h("section", { class: "panel" },
@@ -88,7 +94,7 @@ function groupPanel(group, reload) {
       keep, remove),
     comparisonBadges(comparison, group.type),
     h("ul", { class: "files" }, group.files.map((file, index) => h("li", {},
-      h("label", { class: "grow path" }, boxes[index], " ", markedPath(file, comparison), " ", fileStationLink(file.path)),
+      h("label", { class: "grow path" }, boxes[index], " ", marks[index], rows[index] = h("span", {}, markedPath(file, comparison)), " ", fileStationLink(file.path)),
       file.isNew && h("span", { class: "badge new" }, "New copy"),
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));

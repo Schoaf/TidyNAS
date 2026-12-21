@@ -137,3 +137,6 @@ export function pager(list, noun, loadPage) {
     stop: () => { request++; observer.disconnect(); clearTimeout(slowTimer); },
   };
 }
+
+/** A trash icon for a file that goes to quarantine. Hidden until the file is set to go. */
+export const trashMark = () => h("span", { class: "trash", role: "img", title: "Goes to quarantine", "aria-label": "Goes to quarantine", hidden: true }, "🗑️");

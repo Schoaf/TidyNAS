@@ -151,3 +151,5 @@ li img.tiny { width: 40px; height: 40px; }
   animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } }
+.trash { margin-right: .25rem; }
+.goes { color: var(--danger); }

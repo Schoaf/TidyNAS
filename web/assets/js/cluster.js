@@ -3,7 +3,7 @@ import { cleanUp } from "./cleanup.js";
 import { compareFiles, comparisonBadges, markedPath } from "./compare.js";
 import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
-import { formatCount, formatSize, h, run, thumbnailURL } from "./ui.js";
+import { formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
 
 const maxPreviews = 10;
 const maxOpenFiles = 50;
@@ -21,6 +21,8 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
   const groupBoxes = groups.map((group) => h("input", {
     type: "checkbox", "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => { updateParts(); updateButton(); },
   }));
+  const folderMarks = folders.map(() => trashMark());
+  const fileMarks = []; // {mark, group, file, index}, filled when a list of files opens
   const moving = h("div");
   let moves = []; // {box, file}
 
@@ -48,7 +50,22 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       panel.remove();
     }).then(updateButton),
   });
+  // A folder shows a trash icon when files of it go, each file when it goes itself.
+  const updateMarks = () => {
+    const goes = new Set(groups.filter((_, index) => groupBoxes[index].checked).flatMap((group) => removedFiles(group)));
+    folderMarks.forEach((mark, index) => {
+      mark.hidden = keepBoxes[index].checked || ![...goes].some((file) => folderOf(file) === paths[index]);
+    });
+    for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
+  };
+  const markFor = (file) => {
+    const mark = trashMark();
+    fileMarks.push({ mark, file });
+    queueMicrotask(updateMarks);
+    return mark;
+  };
   const updateButton = () => {
+    updateMarks();
     const { groups: chosen, moves: movedFiles } = request();
     const count = chosen.reduce((sum, group) => sum + group.remove.length, 0);
     clean.textContent = movedFiles.length ? `Remove ${count}, move ${movedFiles.length}` : `Remove ${count}`;
@@ -103,7 +120,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
   };
 
   const parts = partsOf(groups);
-  const sections = parts.map((part) => partSection(part, parts.length > 1, groupBoxes));
+  const sections = parts.map((part) => partSection(part, parts.length > 1, groupBoxes, markFor));
   const updateParts = () => { for (const section of sections) section.update(); };
 
   const reclaimable = groups.reduce((sum, group) => sum + group.reclaimable, 0);
@@ -113,7 +130,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       h("span", { class: "muted" }, `${formatSize(reclaimable)} extra`),
       h("button", { class: "quiet", onclick: () => showRuleDialog(paths, reload) }, "Keep by folder…"), clean),
     h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
-      h("label", { class: "grow path" }, keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`)),
+      h("label", { class: "grow path" }, keepBoxes[index], " ", folderMarks[index], isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`)),
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
       notes[index],
       h("span", { class: "muted" }, `${formatCount(folder.fileCount, "file")} in total`)))),
@@ -145,7 +162,7 @@ function partsOf(groups) {
 const isMedia = (type) => ["photo", "video", "music"].includes(type);
 
 /** The files of one part: what their copies have in common, and the files themselves. */
-function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes) {
+function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, markFor) {
   const boxes = items.map(({ index }) => groupBoxes[index]);
   for (const box of boxes) box.checked = isSelected;
   const count = formatCount(items.length, "file");
@@ -164,7 +181,7 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes) {
     list.append(...items.map(({ group, index, comparison: own }) => h("li", {},
       h("label", { class: "row grow path" }, groupBoxes[index], picture(group.files[0], "tiny", group.type),
         h("span", { class: "grow" }, group.files.map((file) => h("span", { class: "copy" },
-          markedPath(file, own, true), " ", fileStationLink(file.path), " ",
+          markFor(file), markedPath(file, own, true), " ", fileStationLink(file.path), " ",
           h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
           file.isNew && h("span", { class: "badge new" }, "New copy"))))),
       h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));

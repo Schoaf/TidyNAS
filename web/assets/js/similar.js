@@ -2,7 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
 
 export const similar = { title: "Similar", render };
 
@@ -139,6 +139,7 @@ function groupPanel(group, reload) {
   const { files, keepReason } = group;
   const { hasPictures } = kinds[group.kind];
   const boxes = files.map((file) => h("input", { type: "checkbox", checked: true, "aria-label": `Keep ${file.path}`, onchange: () => update() }));
+  const marks = files.map(() => trashMark());
   const split = () => ({ keep: files.filter((_, index) => boxes[index].checked), removed: files.filter((_, index) => !boxes[index].checked) });
 
   const suggested = h("button", { onclick: () => { boxes.forEach((box, index) => { box.checked = index === 0; }); update(); } }, "Keep only the suggested one");
@@ -164,12 +165,13 @@ function groupPanel(group, reload) {
     remove.textContent = removed.length ? `Remove ${removed.length} (${formatSize(bytes)})` : "Remove 0";
     remove.disabled = !removed.length || !keep.length;
     cards.forEach((card, index) => card.classList.toggle("removed", !boxes[index].checked));
+    marks.forEach((mark, index) => { mark.hidden = boxes[index].checked; });
   };
 
   const table = compareFacts(files, group.kind);
   const cards = files.map((file, index) => h("div", { class: "similar-file" },
     hasPictures && pictureButton(file, () => showPictures(files, index, boxes, table, update)),
-    h("label", { class: "path" }, boxes[index], " ", h("strong", {}, nameOf(file))),
+    h("label", { class: "path" }, boxes[index], " ", marks[index], h("strong", {}, nameOf(file))),
     h("div", { class: "muted path" }, folderOf(file), " ", fileStationLink(file.path)),
     index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
     file.copies > 0 && h("span", { class: "badge new", title: "Identical files are listed under Duplicates." }, `+ ${formatCount(file.copies, "identical copy", "identical copies")}`),
