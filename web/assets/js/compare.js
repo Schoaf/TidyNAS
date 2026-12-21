@@ -12,7 +12,9 @@ export function compareFiles(files) {
   const end = commonStart(rests.map((parts) => parts.toReversed()));
   const isInside = rests.some((parts) => parts.length === 0);
 
-  const result = { start, end, names };
+  // The folders between the common start and end, to see which of them other copies have too.
+  const middles = rests.map((parts) => parts.slice(0, parts.length - end));
+  const result = { start, end, names, middles };
   if (rests.every((parts) => parts.length === 0)) result.folder = ["same", "All copies are in the same folder."];
   else if (isInside) result.folder = ["similar", "Some copies are in a subfolder of another one."];
   else if (end > 0) result.folder = ["similar", "The folders have the same name, but in different places."];
@@ -52,7 +54,10 @@ export function comparisonBadges(comparison, type) {
     badge("Name", comparison.name), badge("Folder", comparison.folder), badge("Date", comparison.date));
 }
 
-/** The path of a file: common parts in green, the others marked. A short one leaves out the common start. */
+/**
+ * The path of a file: common parts in green. A folder that only some other copies have too is yellow,
+ * one that no other copy has is red. A short path leaves out the common start.
+ */
 export function markedPath(file, comparison, isShort = false) {
   const parts = file.path.split("/").slice(1, -1);
   const name = file.path.split("/").pop();
@@ -63,8 +68,15 @@ export function markedPath(file, comparison, isShort = false) {
   // Keep one common folder for orientation when there is nothing else to show.
   const common = isShort ? `…/${join(parts.slice(middle.length + end ? start : start - 1, start))}` : `/${join(parts.slice(0, start))}`;
   return h("span", { class: "marked-path" },
-    span(common, "same"), span(join(middle), comparison.folder[0]), span(join(parts.slice(parts.length - end)), "same"),
+    span(common, "same"), middle.map((part) => span(`${part}/`, partState(part, comparison))), span(join(parts.slice(parts.length - end)), "same"),
     h("wbr"), markedName(name, comparison));
+}
+
+function partState(part, { middles, folder: [groupState] }) {
+  if (!middles) return groupState;
+  const count = middles.filter((parts) => parts.includes(part)).length;
+  if (count === middles.length) return "same";
+  return count > 1 ? "similar" : "different";
 }
 
 function markedName(name, { names, name: [groupState] }) {
