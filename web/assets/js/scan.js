@@ -20,6 +20,16 @@ export function scanPanel(onFinished) {
     clearTimeout(timer);
     const state = await api("GET", "scan");
     if (isStopped) return;
+    // Keep asking while a scan runs, even if showing one state fails.
+    try {
+      show(state);
+    } finally {
+      if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 1000);
+    }
+    if (wasRunning && !state.isRunning) onFinished?.();
+    wasRunning = state.isRunning;
+  };
+  const show = (state) => {
     if (state.isRunning && state.unknownFolders.length && !sizes) {
       sizes = new Map();
       shareSizes().then((found) => { sizes = found; }).catch(() => {}); // it works without them
@@ -47,9 +57,6 @@ export function scanPanel(onFinished) {
     });
     button.onclick = () => act(button, "scan");
     fresh.onclick = () => act(fresh, "scan?from=start");
-    if (state.isRunning) timer = setTimeout(() => refresh().catch(() => { timer = setTimeout(refresh, 5000); }), 1000);
-    if (wasRunning && !state.isRunning) onFinished?.();
-    wasRunning = state.isRunning;
   };
   run(null, refresh);
   return { element, stop: () => { isStopped = true; clearTimeout(timer); } };
@@ -69,7 +76,8 @@ const steps = [
       const total = state.unknownFolders.reduce((sum, folder) => sum + (sizes.get(folder) ?? 0), state.bytesExpected);
       const found = `${formatCount(state.files, "file")}, ${formatSize(state.bytes)}`;
       // Folders can have grown since, or DSM counts in another way. Once it is done, only the real size counts.
-      if (!isKnown || state.bytes > total || state.phase !== "files") return { text: found };
+      // Right at the start nothing is known yet, which would give 0 of 0.
+      if (!isKnown || !total || state.bytes > total || state.phase !== "files") return { text: found };
       return { text: `${found} of about ${formatSize(total)}`, part: state.bytes / total };
     },
   },
@@ -89,10 +97,11 @@ const steps = [
   },
 ];
 
-const withPercent = ({ text, part }) => (part === undefined ? text : `${text} (${Math.floor(part * 100)} %)`);
+const withPercent = ({ text, part }) => (!Number.isFinite(part) ? text : `${text} (${Math.floor(part * 100)} %)`);
 
 function setBar(bar, part) {
-  if (part === undefined) bar.removeAttribute("value");
+  // A progress bar refuses NaN and Infinity.
+  if (!Number.isFinite(part)) bar.removeAttribute("value");
   else bar.value = part;
 }
 
