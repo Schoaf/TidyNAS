@@ -101,7 +101,7 @@ def build_package(arch, goarch, platforms, version):
         add(tar, "package.tgz", payload)
         for path in sorted((SPK / "scripts").iterdir()):
             add(tar, f"scripts/{path.name}", path.read_bytes(), 0o755)
-        for conf in ("privilege", "resource"):
+        for conf in ("privilege",):
             add(tar, f"conf/{conf}", (SPK / "conf" / conf).read_bytes())
         for icon in ("PACKAGE_ICON.PNG", "PACKAGE_ICON_256.PNG"):
             add(tar, icon, (SPK / icon).read_bytes())
