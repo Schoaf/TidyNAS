@@ -258,54 +258,169 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 		return err
 	}
 
+	walkCtx, stopWalk := context.WithCancel(ctx)
+	defer stopWalk()
+	found := s.walk(walkCtx, folders)
+	var flushErr error
+	for item := range found {
+		if flushErr != nil {
+			continue // let the readers end
+		}
+		if item.isFolder {
+			folderBatch = append(folderBatch, item.file.path)
+			continue
+		}
+		if item.isUnreadable {
+			s.update(func(state *scanState) { state.Unreadable++ })
+			continue
+		}
+		s.update(func(state *scanState) { state.Files++; state.Bytes += item.file.size })
+		batch = append(batch, item.file)
+		if len(batch) == cap(batch) {
+			if flushErr = flush(); flushErr != nil {
+				stopWalk()
+			}
+		}
+	}
+	if flushErr != nil {
+		return flushErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return flush()
+}
+
+// walkers read that many folders at the same time. A disk then always has requests waiting
+// and can serve them in a good order, and mirrored disks can both read.
+const walkers = 4
+
+type walkItem struct {
+	file         foundFile
+	isFolder     bool // file.path is a folder below a chosen one
+	isUnreadable bool
+}
+
+// walk finds the files of the folders, several folders at a time. Inside a folder they come in the order of their names.
+// The channel closes when all are read or ctx ends.
+func (s *scanner) walk(ctx context.Context, folders []string) <-chan walkItem {
+	found := make(chan walkItem, 1000)
+	var mutex sync.Mutex
+	wake := sync.NewCond(&mutex)
+	queue := slices.Clone(folders)
+	busy := 0
 	// A file with several hard links takes up space only once, so only its first name counts.
 	type inode struct{ device, number uint64 }
 	linked := map[inode]bool{}
-	for _, folder := range folders {
-		err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			if err != nil {
-				s.update(func(state *scanState) { state.Unreadable++ })
-				return nil
-			}
-			if entry.IsDir() {
-				if path != folder && isSkippedFolder(entry.Name()) {
-					return fs.SkipDir
-				}
-				// The folders are noted to find the empty ones.
-				if path != folder {
-					folderBatch = append(folderBatch, path)
-				}
-				return nil
-			}
-			if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), partPrefix) {
-				return nil
-			}
-			info, err := entry.Info()
-			if err != nil || info.Size() == 0 {
-				return nil
-			}
-			if stat, isUnix := info.Sys().(*syscall.Stat_t); isUnix && stat.Nlink > 1 {
-				key := inode{uint64(stat.Dev), stat.Ino}
-				if linked[key] {
-					return nil
-				}
-				linked[key] = true
-			}
-			s.update(func(state *scanState) { state.Files++; state.Bytes += info.Size() })
-			batch = append(batch, foundFile{path, info.Size(), info.ModTime().UnixNano()})
-			if len(batch) == cap(batch) {
-				return flush()
-			}
-			return nil
-		})
-		if err != nil {
-			return err
+
+	next := func() (string, bool) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		for len(queue) == 0 && busy > 0 && ctx.Err() == nil {
+			wake.Wait()
+		}
+		if len(queue) == 0 || ctx.Err() != nil {
+			return "", false
+		}
+		// The last one first, so that the queue stays short.
+		folder := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+		busy++
+		return folder, true
+	}
+	finish := func(subfolders []string) {
+		mutex.Lock()
+		defer mutex.Unlock()
+		queue = append(queue, subfolders...)
+		busy--
+		wake.Broadcast()
+	}
+	isFirstLink := func(info fs.FileInfo) bool {
+		stat, isUnix := info.Sys().(*syscall.Stat_t)
+		if !isUnix || stat.Nlink <= 1 {
+			return true
+		}
+		key := inode{uint64(stat.Dev), stat.Ino}
+		mutex.Lock()
+		defer mutex.Unlock()
+		if linked[key] {
+			return false
+		}
+		linked[key] = true
+		return true
+	}
+	send := func(item walkItem) bool {
+		select {
+		case found <- item:
+			return true
+		case <-ctx.Done():
+			return false
 		}
 	}
-	return flush()
+	read := func(folder string) []string {
+		entries, err := os.ReadDir(folder)
+		if err != nil {
+			send(walkItem{isUnreadable: true})
+		}
+		subfolders := []string{}
+		for _, entry := range entries {
+			if ctx.Err() != nil {
+				return nil
+			}
+			path := filepath.Join(folder, entry.Name())
+			if entry.IsDir() {
+				if !isSkippedFolder(entry.Name()) {
+					// The folders are noted to find the empty ones.
+					if !send(walkItem{file: foundFile{path: path}, isFolder: true}) {
+						return nil
+					}
+					subfolders = append(subfolders, path)
+				}
+				continue
+			}
+			if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), partPrefix) {
+				continue
+			}
+			info, err := entry.Info()
+			if err != nil || info.Size() == 0 || !isFirstLink(info) {
+				continue
+			}
+			if !send(walkItem{file: foundFile{path, info.Size(), info.ModTime().UnixNano()}}) {
+				return nil
+			}
+		}
+		// Reversed, so that the first one is read first.
+		slices.Reverse(subfolders)
+		return subfolders
+	}
+
+	var group sync.WaitGroup
+	for range walkers {
+		group.Go(func() {
+			// Each reader has its own thread with a low priority.
+			runtime.LockOSThread()
+			lowerPriority()
+			for {
+				folder, isOpen := next()
+				if !isOpen {
+					return
+				}
+				finish(read(folder))
+			}
+		})
+	}
+	// Readers that wait for work must notice the end too.
+	stopWaiting := context.AfterFunc(ctx, func() {
+		mutex.Lock()
+		defer mutex.Unlock()
+		wake.Broadcast()
+	})
+	go func() {
+		group.Wait()
+		stopWaiting()
+		close(found)
+	}()
+	return found
 }
 
 // hashCandidates narrows files of the same size down by a small sample, then reads them completely.

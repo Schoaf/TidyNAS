@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -271,5 +272,34 @@ func TestPauseScan(t *testing.T) {
 	nas.scanner.update(func(state *scanState) { state.Phase = "samples" })
 	if !nas.scanner.canContinue(folders) || nas.scanner.canContinue([]string{nas.path("video")}) {
 		t.Error("only a scan of the same folders continues")
+	}
+}
+
+func TestScanManyFolders(t *testing.T) {
+	nas := newTestNAS(t)
+	for i := range 2000 {
+		nas.write(fmt.Sprintf("photo/%02d/%02d/%d.jpg", i%20, i%13, i), fmt.Sprint(i%1500))
+	}
+	nas.write("photo/empty/inside/.DS_Store", "x")
+	nas.scan()
+	var files, folders int
+	if err := nas.store.QueryRow("SELECT (SELECT count(*) FROM files), (SELECT count(*) FROM folders)").Scan(&files, &folders); err != nil {
+		t.Fatal(err)
+	}
+	// 20 folders with 13 below each, and the empty ones.
+	if files != 2001 || folders != 20+20*13+2 {
+		t.Errorf("found %d files and %d folders", files, folders)
+	}
+	if groups, err := nas.groups.all(); err != nil || len(groups) != 500 {
+		t.Errorf("%d groups, want 500: %v", len(groups), err)
+	}
+
+	// A pause while the folders are read ends the readers.
+	if err := nas.startScan(true); err != nil {
+		t.Fatal(err)
+	}
+	nas.scanner.stop()
+	if state := nas.scanner.current(); state.IsRunning || (state.Result != "paused" && state.Result != "done") {
+		t.Errorf("after the pause: %+v", state)
 	}
 }
