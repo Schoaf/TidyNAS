@@ -155,3 +155,10 @@ li img.tiny { width: 40px; height: 40px; }
 .goes { color: var(--danger); }
 button.zoom { padding: 0; border: 0; background: none; line-height: 0; cursor: zoom-in; vertical-align: middle; }
 .stale { opacity: .45; pointer-events: none; transition: opacity .2s .15s; }
+.compare button.link { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+dialog.only-here { width: min(60rem, 94vw); max-height: 90vh; padding: 1rem; border: 0; border-radius: .6rem; }
+dialog.only-here h2 { margin-top: 0; }
+.only-files { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; }
+.only-files button.zoom { width: 100%; }
+.only-files .thumb { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: .3rem;
+  background: light-dark(#e3e8e8, #262e2e); color: var(--muted); }

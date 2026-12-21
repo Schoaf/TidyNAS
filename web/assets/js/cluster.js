@@ -101,7 +101,11 @@ export function clusterPanel({ folders, groups, keepReason }, reload) {
       isEmptied[index] = isComplete;
       note.className = `compare ${isComplete ? "same" : "similar"}`;
       if (isComplete) note.textContent = "Everything in here is also in a kept folder";
-      else if (isListed) note.textContent = `${formatCount(onlyHere.length, "other file")} only here`;
+      else if (isListed) {
+        note.replaceChildren(h("button", {
+          class: "link", title: "Show these files", onclick: () => showOnlyHere(folder.path, onlyHere),
+        }, `${formatCount(onlyHere.length, "other file")} only here`));
+      }
       else note.textContent = `${formatCount(folder.onlyHereCount, "file")} not in all of these folders`;
     });
     showMoves(kept.length === 1 ? missing : [], kept[0]);
@@ -234,4 +238,22 @@ function picture(group, className, showGroup) {
   const image = h("img", { class: className, loading: "lazy", alt: "", title: nameOf(file.path), src: thumbnailURL(file, "small"), onerror: () => button.remove() });
   const button = zoomButton(image, () => showGroup(group));
   return button;
+}
+
+/** The files of a folder that the kept folders miss, for example photos that were sorted out there on purpose. */
+function showOnlyHere(folder, files) {
+  const dialog = h("dialog", { class: "only-here", onclose: () => dialog.remove() },
+    h("h2", {}, `${formatCount(files.length, "file")} only in `, h("span", { class: "path" }, nameOf(folder)), " ", fileStationLink(`${folder}/`)),
+    h("p", { class: "muted path" }, folder),
+    h("p", { class: "muted" }, "The kept folders don't have these files. Removing the copies leaves them where they are."),
+    h("ul", { class: "only-files" }, files.map((file) => h("li", {},
+      file.type === "photo"
+        ? zoomButton(h("img", { class: "thumb", loading: "lazy", alt: "", src: thumbnailURL(file, "small") }),
+          () => showPictures([file], 0, { about: () => modifiedLine(file) }))
+        : h("span", { class: "thumb placeholder" }, nameOf(file.path).split(".").pop().toUpperCase()),
+      h("div", { class: "path" }, h("strong", {}, nameOf(file.path)), " ", fileStationLink(file.path)),
+      h("div", { class: "muted" }, `${formatSize(file.size)}, ${new Date(file.modified).toLocaleString()}`)))),
+    h("div", { class: "row" }, h("span", { class: "grow" }), h("button", { onclick: () => dialog.close() }, "Close")));
+  document.body.append(dialog);
+  dialog.showModal();
 }
