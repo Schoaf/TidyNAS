@@ -25,7 +25,7 @@ function render(main) {
     if (!isSummaryOnly && !isMore) list.replaceChildren();
     if (!isSummaryOnly) {
       list.append(...page.clusters.map((cluster) => (cluster.groups.length > 1
-        ? clusterPanel(cluster, reload, pages.afterCleanup) : groupPanel(cluster.groups[0], reload, pages.afterCleanup))));
+        ? clusterPanel(cluster, reload, pages.afterCleanup, afterDecision) : groupPanel(cluster.groups[0], reload, pages.afterCleanup, afterDecision))));
     }
     summary.textContent = page.total
       ? `${formatCount(page.groups, "duplicate group")}, up to ${formatSize(page.reclaimable)} could be freed. Checked files stay, the others go to quarantine.`
@@ -33,6 +33,14 @@ function render(main) {
     return page.total;
   });
   const reload = pages.reload;
+  // A rule can settle groups all over the page. Those go, the others stay where they are.
+  const afterDecision = () => run(null, async () => {
+    const panels = [...list.children];
+    const hashesOf = (panel) => panel.dataset.hashes.split(" ");
+    const open = new Set(await api("POST", "groups/open", panels.flatMap(hashesOf)));
+    for (const panel of panels) if (!hashesOf(panel).some((hash) => open.has(hash))) panel.remove();
+    await pages.refreshCounts();
+  });
   type.addEventListener("change", reload);
   folder.addEventListener("change", reload);
   let timer;
@@ -52,7 +60,7 @@ function render(main) {
   return () => { pages.stop(); scan.stop(); clearTimeout(timer); };
 }
 
-function groupPanel(group, reload, afterCleanup) {
+function groupPanel(group, reload, afterCleanup, afterDecision) {
   const keep = h("button", {
     title: "These copies are there on purpose. Hide them until another copy turns up.",
     onclick: () => run(keep, async () => {
@@ -95,7 +103,7 @@ function groupPanel(group, reload, afterCleanup) {
       h("strong", { class: "grow path" }, group.files[0].path.split("/").pop()),
       h("span", {}, `${group.files.length} × ${formatSize(group.size)}`),
       h("span", { class: "muted" }, `${formatSize(group.reclaimable)} extra`),
-      h("button", { class: "quiet", onclick: () => showRuleDialog(foldersOf(group), reload) }, "Keep by folder…"),
+      h("button", { class: "quiet", onclick: () => showRuleDialog(foldersOf(group), afterDecision) }, "Keep by folder…"),
       keep, remove),
     comparisonBadges(comparison, group.type),
     h("ul", { class: "files" }, group.files.map((file, index) => h("li", {},
@@ -108,6 +116,7 @@ function groupPanel(group, reload, afterCleanup) {
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));
   update();
   foldButton(panel, `group ${group.hash}`);
+  panel.dataset.hashes = group.hash;
   return panel;
 }
 

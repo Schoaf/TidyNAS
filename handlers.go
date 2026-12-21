@@ -101,6 +101,16 @@ func (a *app) listGroups(r *http.Request) (any, error) { return a.groups.find(a.
 
 func (a *app) listClusters(r *http.Request) (any, error) { return a.groups.clusters(a.groupQuery(r)) }
 
+// openGroups tells which of the groups on a page still wait for a decision, after a new one.
+func (a *app) openGroups(r *http.Request) (any, error) {
+	var hashes []string
+	if err := readJSON(r, &hashes); err != nil {
+		return nil, err
+	}
+	pending, _ := a.cleaner.pending()
+	return a.groups.open(hashes, pending)
+}
+
 func paging(query url.Values) (offset, limit int) {
 	offset, _ = strconv.Atoi(query.Get("offset"))
 	limit, err := strconv.Atoi(query.Get("limit"))

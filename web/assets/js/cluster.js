@@ -12,7 +12,7 @@ const maxOpenFiles = 50;
 const folderOf = (file) => file.path.slice(0, file.path.lastIndexOf("/"));
 const nameOf = (path) => path.split("/").pop();
 
-export function clusterPanel({ folders, groups, keepReason }, reload, afterCleanup = reload) {
+export function clusterPanel({ folders, groups, keepReason }, reload, afterCleanup = reload, afterDecision = reload) {
   const paths = folders.map((folder) => folder.path);
   const isOneFolder = folders.length === 1;
   const comparison = compareFiles(paths.map((path) => ({ path: `${path}/`, modified: 0 })));
@@ -149,7 +149,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
     h("div", { class: "row" },
       h("strong", { class: "grow" }, `${formatCount(groups.length, "file")} ${isOneFolder ? "more than once in one folder" : `in the same ${folders.length} folders`}`),
       h("span", { class: "muted" }, `${formatSize(reclaimable)} extra`),
-      h("button", { class: "quiet", onclick: () => showRuleDialog(paths, reload) }, "Keep by folder…"), clean),
+      h("button", { class: "quiet", onclick: () => showRuleDialog(paths, afterDecision) }, "Keep by folder…"), clean),
     h("ul", { class: "files" }, folders.map((folder, index) => h("li", {},
       h("label", { class: "grow path" }, folderMarks[index], keepBoxes[index], " ", isOneFolder ? folder.path : markedPath({ path: `${folder.path}/` }, comparison), " ", fileStationLink(`${folder.path}/`), renameButton(folder.path, reload)),
       index === 0 && keepReason && h("span", { class: "badge", title: `Suggested to keep: ${keepReason}` }, keepReason),
@@ -160,6 +160,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   updateParts();
   update();
   foldButton(panel, `folders ${paths.join("\n")}`);
+  panel.dataset.hashes = groups.map((group) => group.hash).join(" ");
   return panel;
 }
 

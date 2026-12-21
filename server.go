@@ -134,6 +134,7 @@ func (a *app) handler() http.Handler {
 	private("DELETE /api/scan", func(*http.Request) (any, error) { a.scanner.stop(); return nil, nil })
 	private("GET /api/groups", a.listGroups)
 	private("GET /api/clusters", a.listClusters)
+	private("POST /api/groups/open", a.openGroups)
 	private("PUT /api/groups/{hash}/keep", a.keepGroup)
 	private("DELETE /api/groups/{hash}/keep", a.forgetGroup)
 	private("GET /api/analysis", func(*http.Request) (any, error) {

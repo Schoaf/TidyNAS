@@ -94,6 +94,8 @@ func applyDecisions(groups []group, kept []keptGroup, rules []folderRule) {
 				current.IsKept = true
 				continue
 			}
+			// The files are shared with the groups as read from the index.
+			current.Files = slices.Clone(current.Files)
 			for file := range current.Files {
 				current.Files[file].IsNew = !slices.Contains(decision.Paths, current.Files[file].Path)
 			}
@@ -154,14 +156,14 @@ func (a *app) keepGroup(r *http.Request) (any, error) {
 	for _, file := range groups[index].Files {
 		paths = append(paths, file.Path)
 	}
-	defer a.groups.invalidate()
+	defer a.groups.decisionsChanged()
 	return nil, a.store.transaction(func(tx *sql.Tx) error {
 		return saveKeptGroup(tx, groups[index].Hash, groups[index].Size, paths)
 	})
 }
 
 func (a *app) forgetGroup(r *http.Request) (any, error) {
-	defer a.groups.invalidate()
+	defer a.groups.decisionsChanged()
 	_, err := a.store.Exec("DELETE FROM kept_groups WHERE hash = ?", r.PathValue("hash"))
 	return nil, err
 }
@@ -178,7 +180,7 @@ func (a *app) addRule(r *http.Request) (any, error) {
 	if cmp.Compare(first, second) > 0 {
 		first, second = second, first
 	}
-	defer a.groups.invalidate()
+	defer a.groups.decisionsChanged()
 	_, err := a.store.Exec("INSERT INTO folder_rules (first, second, created) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
 		first, second, time.Now().Unix())
 	return nil, err
@@ -189,7 +191,7 @@ func (a *app) removeRule(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, badRequest("Unknown rule.")
 	}
-	defer a.groups.invalidate()
+	defer a.groups.decisionsChanged()
 	_, err = a.store.Exec("DELETE FROM folder_rules WHERE id = ?", id)
 	return nil, err
 }

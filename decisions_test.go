@@ -78,17 +78,27 @@ func TestRuleHandlers(t *testing.T) {
 	nas := newTestNAS(t)
 	nas.write("photo/a.jpg", "same")
 	nas.write("backup/a.jpg", "same")
+	nas.write("photo/b.jpg", "other")
+	nas.write("photo/c.jpg", "other")
 	nas.scan()
 	handler := nas.handler()
+	hashes := fmt.Sprintf(`[%q, %q]`, nas.hashOf("photo/a.jpg"), nas.hashOf("photo/b.jpg"))
+	if response := send(t, handler, "POST", "/api/groups/open", hashes); !strings.Contains(response.Body.String(), nas.hashOf("photo/a.jpg")) {
+		t.Errorf("open groups = %s", response.Body.String())
+	}
 	expectStatus(t, send(t, handler, "POST", "/api/rules", `{"first":"photo","second":""}`), 400)
 	body := fmt.Sprintf(`{"first":%q,"second":%q}`, nas.path("photo")+"/", nas.path("backup"))
 	expectStatus(t, send(t, handler, "POST", "/api/rules", body), 200)
-	nas.expectGroups()
+	nas.expectGroups("photo/b.jpg photo/c.jpg")
+	// Only the group between the two folders is settled.
+	if open, err := nas.groups.open([]string{nas.hashOf("photo/a.jpg"), nas.hashOf("photo/b.jpg")}, nil); err != nil || len(open) != 1 || open[0] != nas.hashOf("photo/b.jpg") {
+		t.Errorf("open = %v, %v", open, err)
+	}
 	rules, err := nas.store.folderRules()
 	if err != nil || len(rules) != 1 {
 		t.Fatalf("rules = %v, %v", rules, err)
 	}
 	expectStatus(t, send(t, handler, "GET", "/api/decisions", ""), 200)
 	expectStatus(t, send(t, handler, "DELETE", fmt.Sprintf("/api/rules/%d", rules[0].ID), ""), 200)
-	nas.expectGroups("photo/a.jpg backup/a.jpg")
+	nas.expectGroups("photo/b.jpg photo/c.jpg", "photo/a.jpg backup/a.jpg")
 }

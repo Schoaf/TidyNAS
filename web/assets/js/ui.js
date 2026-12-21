@@ -157,6 +157,10 @@ export function pager(list, noun, loadPage) {
   };
   more.addEventListener("click", () => run(more, () => load(true)));
   const reload = () => run(null, () => load(false));
+  const refreshCounts = async () => {
+    const total = await loadPage(false, () => true, true);
+    if (!isLoading) more.hidden = list.children.length >= total;
+  };
   return {
     status,
     more,
@@ -164,11 +168,9 @@ export function pager(list, noun, loadPage) {
     // After a cleanup its items are already gone from the list. Loading it again would move what is on screen.
     afterCleanup: (result, isUndo) => {
       if (isUndo || result.failed.length) return reload();
-      return run(null, async () => {
-        const total = await loadPage(false, () => true, true);
-        if (!isLoading) more.hidden = list.children.length >= total;
-      });
+      return run(null, refreshCounts);
     },
+    refreshCounts,
     // New results don't replace the list while it is being read.
     offerReload: (message) => {
       if (!list.children.length) return reload();
