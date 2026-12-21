@@ -87,6 +87,8 @@ func TestRuleHandlers(t *testing.T) {
 		t.Errorf("open groups = %s", response.Body.String())
 	}
 	expectStatus(t, send(t, handler, "POST", "/api/rules", `{"first":"photo","second":""}`), 400)
+	missing := fmt.Sprintf(`{"first":%q,"second":%q}`, nas.path("photo"), "/photo")
+	expectStatus(t, send(t, handler, "POST", "/api/rules", missing), 400)
 	body := fmt.Sprintf(`{"first":%q,"second":%q}`, nas.path("photo")+"/", nas.path("backup"))
 	expectStatus(t, send(t, handler, "POST", "/api/rules", body), 200)
 	nas.expectGroups("photo/b.jpg photo/c.jpg")

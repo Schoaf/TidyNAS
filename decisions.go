@@ -4,7 +4,9 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -176,6 +178,12 @@ func (a *app) addRule(r *http.Request) (any, error) {
 	first, second := filepath.Clean(input.First), filepath.Clean(input.Second)
 	if !filepath.IsAbs(first) || !filepath.IsAbs(second) {
 		return nil, badRequest("Enter full paths, such as /volume1/photo.")
+	}
+	// A rule for a folder that isn't there would never apply, for example with a path as File Station shows it.
+	for _, folder := range []string{first, second} {
+		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+			return nil, badRequest(fmt.Sprintf("There is no folder %s. Enter the full path, such as /volume1/photo.", folder))
+		}
 	}
 	if cmp.Compare(first, second) > 0 {
 		first, second = second, first

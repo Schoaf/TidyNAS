@@ -49,12 +49,21 @@ export function showRuleDialog(folders, onSaved) {
   const first = input(folders[0] ?? "");
   const second = input(folders[1] ?? folders[0] ?? "");
   const save = h("button", { class: "primary" }, "Save");
+  const problem = h("p", { class: "error", role: "alert", hidden: true });
   const dialog = h("dialog", { class: "panel", onclose: () => dialog.remove() },
     h("form", {
       onsubmit: (event) => {
         event.preventDefault();
+        // Errors show in the dialog, because toasts would be behind it.
         run(save, async () => {
-          await api("POST", "rules", { first: first.value.trim(), second: second.value.trim() });
+          problem.hidden = true;
+          try {
+            await api("POST", "rules", { first: first.value.trim(), second: second.value.trim() });
+          } catch (error) {
+            problem.textContent = error.message;
+            problem.hidden = false;
+            return;
+          }
           dialog.close();
           onSaved();
         });
@@ -62,7 +71,7 @@ export function showRuleDialog(folders, onSaved) {
     },
     h("h2", {}, "Duplicates between these folders are fine"),
     h("p", { class: "muted" }, "Subfolders are included. Two copies within only one of them are still shown. To allow those too, enter the same folder twice."),
-    h("label", {}, "Folder", first), h("label", {}, "Other folder", second), options,
+    h("label", {}, "Folder", first), h("label", {}, "Other folder", second), options, problem,
     h("div", { class: "row" }, save, h("button", { type: "button", onclick: () => dialog.close() }, "Cancel"))));
   document.body.append(dialog);
   dialog.showModal();
