@@ -3,7 +3,7 @@ import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { showPictures } from "./pictures.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
+import { api, foldButton, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
 
 export const similar = { title: "Similar", render };
 
@@ -182,6 +182,7 @@ function groupPanel(group, reload, afterCleanup) {
       h("span", { class: "muted" }, `${formatSize(group.reclaimable)} extra`), suggested, keepAll, remove),
     h("div", { class: "similar-files" }, cards));
   update();
+  foldButton(panel, `similar ${files.map((file) => file.path).join("\n")}`);
   return panel;
 }
 

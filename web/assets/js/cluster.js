@@ -5,7 +5,7 @@ import { showRuleDialog } from "./decisions.js";
 import { fileStationLink } from "./dsm.js";
 import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
 import { renameButton } from "./rename.js";
-import { formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
+import { foldButton, formatCount, formatSize, h, run, thumbnailURL, trashMark } from "./ui.js";
 
 const maxPreviews = 10;
 const maxOpenFiles = 50;
@@ -159,6 +159,7 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   panel.addEventListener("part-changed", () => updateButton());
   updateParts();
   update();
+  foldButton(panel, `folders ${paths.join("\n")}`);
   return panel;
 }
 

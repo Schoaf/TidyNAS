@@ -160,3 +160,26 @@ export function pager(list, noun, loadPage) {
 
 /** A trash icon for a file that goes to quarantine. Hidden until the file is set to go. */
 export const trashMark = () => h("span", { class: "trash", role: "img", title: "Goes to quarantine", "aria-label": "Goes to quarantine", hidden: true }, "🗑️");
+
+// Groups folded away for now. They stay folded while TidyNAS is open, also when a list loads again.
+const folded = new Set();
+
+/** A button at the start of a panel's first row that folds the panel down to that row. */
+export function foldButton(panel, key) {
+  const button = h("button", { type: "button", class: "quiet icon fold" });
+  const show = (isFolded) => {
+    panel.classList.toggle("folded", isFolded);
+    button.textContent = isFolded ? "▸" : "▾";
+    button.title = isFolded ? "Show this group again" : "Fold this group away for now";
+    button.setAttribute("aria-expanded", String(!isFolded));
+  };
+  button.addEventListener("click", () => {
+    const isFolded = !folded.has(key);
+    if (isFolded) folded.add(key);
+    else folded.delete(key);
+    show(isFolded);
+  });
+  show(folded.has(key));
+  panel.firstElementChild.prepend(button);
+  return button;
+}

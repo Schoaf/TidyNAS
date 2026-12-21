@@ -166,3 +166,7 @@ dialog.only-here h2 { margin-top: 0; }
   background: light-dark(#e3e8e8, #262e2e); color: var(--muted); }
 dialog.rename { width: min(32rem, 94vw); padding: 1rem; border: 0; border-radius: .6rem; }
 dialog.rename h2 { margin-top: 0; }
+/* A folded group shows only its first row, without the button that removes files. */
+.panel.folded > :not(:first-child), .panel.folded > :first-child button.primary { display: none; }
+.panel.folded { padding-block: .4rem; opacity: .7; }
+button.fold { width: 1.8rem; font-size: 1.2rem; line-height: 1; }

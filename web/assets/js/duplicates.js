@@ -6,7 +6,7 @@ import { fileStationLink } from "./dsm.js";
 import { modifiedLine, showPictures, zoomButton } from "./pictures.js";
 import { renameButton } from "./rename.js";
 import { scanPanel } from "./scan.js";
-import { api, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
+import { api, foldButton, formatCount, formatSize, h, pager, run, thumbnailURL, toast, trashMark } from "./ui.js";
 
 export const duplicates = { title: "Duplicates", render };
 
@@ -107,6 +107,7 @@ function groupPanel(group, reload, afterCleanup) {
       index === 0 && h("span", { class: "badge", title: `Suggested to keep: ${group.keepReason}` }, group.keepReason),
       h("span", { class: `part ${comparison.date[0]}` }, new Date(file.modified).toLocaleDateString())))));
   update();
+  foldButton(panel, `group ${group.hash}`);
   return panel;
 }
 
