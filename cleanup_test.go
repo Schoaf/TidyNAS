@@ -80,6 +80,9 @@ func TestRemoveAndUndo(t *testing.T) {
 	nas.expectResult(batch, 1, 0)
 	nas.expectFiles(map[string]bool{"photo/a.jpg": true, "photo/sub/b.jpg": false, "photo/" + quarantineFolder + "/" + batch + "/sub/b.jpg": true})
 	nas.expectGroups()
+	if items, err := nas.store.quarantined(quarantineFilter{Batch: batch}); err != nil || len(items) != 1 || items[0].Kept != nas.path("photo/a.jpg") {
+		t.Errorf("quarantined = %+v, %v, want it kept in favor of a.jpg", items, err)
+	}
 	nas.scan() // the quarantine itself is not scanned
 	nas.expectGroups()
 

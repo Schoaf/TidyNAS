@@ -498,18 +498,19 @@ type similarCleanup struct {
 
 // cleanSimilar removes files only while one that the user wants to keep is still there.
 func (c *cleaner) cleanSimilar(ctx context.Context, request similarCleanup, result *cleanupResult) {
-	hasKept := slices.ContainsFunc(request.Keep, func(ref fileRef) bool {
+	kept := slices.IndexFunc(request.Keep, func(ref fileRef) bool {
 		file, err := c.store.file(ref)
 		return err == nil && expectUnchanged(file.foundFile) == nil &&
 			!slices.ContainsFunc(request.Remove, func(removed fileRef) bool { return removed.Path == ref.Path })
 	})
+	hasKept := kept >= 0
 	failedBefore := len(result.Failed)
 	for _, ref := range request.Remove {
 		err := error(userError{message: "Not removed, because the file to keep was not found."})
 		if hasKept {
 			var file indexedFile
 			if file, err = c.store.file(ref); err == nil {
-				err = c.moveToQuarantine(ctx, file, result.Batch)
+				err = c.moveToQuarantine(ctx, file, result.Batch, request.Keep[kept].Path)
 			}
 		}
 		if err != nil {

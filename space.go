@@ -179,7 +179,7 @@ func (c *cleaner) cleanFolder(ctx context.Context, request folderSize, result *c
 		return
 	}
 	for _, file := range files {
-		if err := c.moveToQuarantine(ctx, file, result.Batch); err != nil {
+		if err := c.moveToQuarantine(ctx, file, result.Batch, ""); err != nil {
 			result.fail(file.path, err)
 			if ctx.Err() != nil {
 				return

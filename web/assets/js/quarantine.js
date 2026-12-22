@@ -69,7 +69,8 @@ function render(main) {
     h("th", { "aria-label": "Actions" })));
   const row = (item) => h("tr", {},
     h("td", { class: "path" }, h("strong", {}, nameOf(item.original)), " ", fileStationLink(item.original),
-      h("div", { class: "muted" }, folderOf(item.original))),
+      h("div", { class: "muted" }, folderOf(item.original)),
+      item.kept && h("div", { class: "muted kept" }, "In favor of ", h("span", { class: "path" }, item.kept), " ", fileStationLink(item.kept))),
     h("td", {}, typeNames[item.type] ?? item.type, extensionOf(item.original) && h("span", { class: "muted" }, ` ${extensionOf(item.original).toUpperCase()}`)),
     h("td", { class: "number" }, formatSize(item.size)),
     h("td", {}, new Date(item.moved).toLocaleString()),

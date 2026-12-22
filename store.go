@@ -97,6 +97,8 @@ var migrations = []string{`
 	CREATE TABLE removed_folders (batch TEXT NOT NULL, path TEXT NOT NULL);
 `, `
 	ALTER TABLE folders ADD COLUMN project INTEGER NOT NULL DEFAULT 0;
+`, `
+	ALTER TABLE quarantine ADD COLUMN kept TEXT NOT NULL DEFAULT '';
 `}
 
 type store struct {

@@ -228,7 +228,7 @@ func (c *cleaner) clean(request cleanupRequest) string {
 		for _, photo := range request.Photos {
 			file, err := c.store.file(photo)
 			if err == nil {
-				err = c.moveToQuarantine(ctx, file, result.Batch)
+				err = c.moveToQuarantine(ctx, file, result.Batch, "")
 			}
 			if err != nil {
 				result.fail(photo.Path, err)
@@ -273,9 +273,11 @@ func (c *cleaner) cleanGroup(ctx context.Context, request groupCleanup, result *
 	}
 
 	var kept os.FileInfo
+	keptPath := ""
 	for _, path := range slices.Sorted(maps.Keys(keep)) {
 		if c.verify(ctx, keep[path]) == nil {
 			if kept, err = os.Lstat(path); err == nil {
+				keptPath = path
 				break
 			}
 			kept = nil
@@ -300,7 +302,7 @@ func (c *cleaner) cleanGroup(ctx context.Context, request groupCleanup, result *
 			}
 		}
 		if err == nil {
-			err = c.moveToQuarantine(ctx, file, result.Batch)
+			err = c.moveToQuarantine(ctx, file, result.Batch, keptPath)
 		}
 		if err != nil {
 			result.fail(path, err)
@@ -329,7 +331,8 @@ func (c *cleaner) verify(ctx context.Context, file indexedFile) error {
 	return err
 }
 
-func (c *cleaner) moveToQuarantine(ctx context.Context, file indexedFile, batch string) error {
+// moveToQuarantine moves a file away. kept is the file that stays in its place, if there is one.
+func (c *cleaner) moveToQuarantine(ctx context.Context, file indexedFile, batch, kept string) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -350,8 +353,8 @@ func (c *cleaner) moveToQuarantine(ctx context.Context, file indexedFile, batch 
 		return err
 	}
 	// The record comes first, so a crash can't leave a moved file without one.
-	row, err := c.store.Exec(`INSERT INTO quarantine (batch, original, stored, size, mtime, hash, moved, is_settled)
-		VALUES (?, ?, ?, ?, ?, ?, ?, 0)`, batch, file.path, stored, file.size, file.mtime, file.hash, time.Now().Unix())
+	row, err := c.store.Exec(`INSERT INTO quarantine (batch, original, stored, size, mtime, hash, moved, is_settled, kept)
+		VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`, batch, file.path, stored, file.size, file.mtime, file.hash, time.Now().Unix(), kept)
 	if err != nil {
 		return err
 	}
@@ -411,6 +414,7 @@ type quarantined struct {
 	Size     int64     `json:"size"`
 	Moved    time.Time `json:"moved"`
 	Type     string    `json:"type"`
+	Kept     string    `json:"kept"` // the file that stayed in its place, if any
 	stored   string
 	hash     string
 	mtime    int64
@@ -424,7 +428,7 @@ type quarantineFilter struct {
 }
 
 func (s *store) quarantined(filter quarantineFilter) ([]quarantined, error) {
-	rows, err := s.Query(`SELECT id, batch, original, stored, size, mtime, hash, moved, is_settled FROM quarantine
+	rows, err := s.Query(`SELECT id, batch, original, stored, size, mtime, hash, moved, is_settled, kept FROM quarantine
 		WHERE (? = 0 OR id = ?) AND (? = '' OR batch = ?) ORDER BY batch DESC, original`,
 		filter.ID, filter.ID, filter.Batch, filter.Batch)
 	if err != nil {
@@ -435,7 +439,7 @@ func (s *store) quarantined(filter quarantineFilter) ([]quarantined, error) {
 	for rows.Next() {
 		var item quarantined
 		var moved int64
-		if err := rows.Scan(&item.ID, &item.Batch, &item.Original, &item.stored, &item.Size, &item.mtime, &item.hash, &moved, &item.settled); err != nil {
+		if err := rows.Scan(&item.ID, &item.Batch, &item.Original, &item.stored, &item.Size, &item.mtime, &item.hash, &moved, &item.settled, &item.Kept); err != nil {
 			return nil, err
 		}
 		item.Moved = time.Unix(moved, 0)
