@@ -1,82 +1,163 @@
 # TidyNAS
 
-A cleanup tool for Synology NAS: find duplicates, review them quickly, and remember which ones are there on purpose.
+**Find duplicates and space hogs on your Synology NAS, review them quickly, and clean up safely.**
 
-> **Early development:** TidyNAS moves files only when you tell it to, and checks them first. Still, have a backup of everything that matters.
+TidyNAS is a free package for DSM 7. It finds exact duplicates, similar photos, videos, music and documents, and the largest files and folders. You decide what goes, and everything you remove first goes to a quarantine, where you can restore it.
 
-## Features
+![Duplicates: a photo album that was synced twice, shown as one entry](docs/screenshots/duplicates.png)
 
-- **Exact duplicates** of any file type, sorted by the space they take up
-- **Whole folders at once:** duplicates that are in the same folders are one entry, so a photo album that was synced twice takes one click. Files whose copies differ in name or date are listed separately and not selected. TidyNAS shows which files are missing in the folder you keep and can move them there
-- **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. Renaming or moving the files doesn't matter; a group only comes back when there are more copies than before
-- **Comparison at a glance:** green, yellow and red show whether name, folder and date of the copies are the same, similar or different, and which part of the path differs
-- **Suggested file to keep**, with the reason. A copy that was sorted into a folder of its own beats one in a general, backup or upload folder
-- **Similar photos:** finds the same picture in another size, quality or format, such as messenger copies, and series of photos taken within seconds. Compare resolution, size and metadata, and look at the pictures large and side by side, also at full size, where they move together. Only the suggested file is selected to stay; without a clear suggestion you choose the ones to keep
-- **Similar videos:** finds the same video in another resolution, quality or format by its length and by pictures from inside. This needs FFmpeg, for example the package from [SynoCommunity](https://synocommunity.com/). Without it, TidyNAS compares the preview that DSM made and the name
-- **Similar music:** finds the same song in another format or bitrate by artist, title and length
-- **Similar documents:** finds the same text in another format or version, such as a PDF and its Word file, by the words and numbers in it. It reads PDF, Word, Excel, PowerPoint, LibreOffice, EPUB, RTF and text files. Documents without text, such as scans, count with the same name in another format
-- **Disk space:** see which folders and files take up the most space, step into them, and move what you don't need to the quarantine
-- **Photo review:** go through thumbnails of duplicates or of a whole folder and mark only what you want to keep. Photos that were not on the screen are left alone, and so are photos without a preview when you review a whole folder
-- **Probably clutter:** a review of screenshots, photographed notes and receipts, and blurred or dark photos. Simple rules find them on the NAS, so some are missed and some are wrong. Nothing is selected for removal in advance
-- **File Station:** the link icon next to a path opens its folder in File Station
-- **Quarantine:** removed files can be restored until you delete them permanently. Right before a duplicate is removed, TidyNAS reads it and the copy that stays once more
-- **Empty folders:** Disk space lists folders without any file, also those left over after a cleanup, and removes them with their thumbnails and system files such as .DS_Store
-- **Automatic scan:** every day or week at a chosen hour. A paused scan continues then
-- **Folders to leave out:** by path, such as a folder of software projects, or by name wherever they are, such as node_modules
-- **DSM notifications:** administrators get a message in DSM when a scan or the look into new files took longer than 5 minutes
-- **Quick rescans:** only new and changed files are read again
-- **Low priority:** a scan gives way to everything else on the NAS
-- **Pause and continue:** a paused scan goes on at the step where it was, also after a restart. Removing files is possible from step 2 on
+- **Built for real photo collections:** an album that was synced twice is one entry, not hundreds.
+- **Safe by design:** nothing is deleted automatically. Each file is checked once more right before it moves, and every cleanup can be undone.
+- **Private:** everything runs on your NAS, with no cloud services, accounts or telemetry.
+- **Gentle:** scans run with low priority, only read new and changed files again, and can pause and continue.
 
-Everything runs on the NAS, without cloud services or telemetry.
+> TidyNAS is young and developed in the open. It never deletes on its own, but as with any tool that moves files: keep a backup of everything that matters.
+
+## Contents
+
+- [What it does](#what-it-does)
+- [How your files stay safe](#how-your-files-stay-safe)
+- [Install](#install)
+- [First steps](#first-steps)
+- [Questions and answers](#questions-and-answers)
+- [Help and feedback](#help-and-feedback)
+- [Contributing](#contributing)
+
+## What it does
+
+### Exact duplicates
+
+Files with the same content, of any type, sorted by the space they take up.
+
+- **Whole folders at once:** duplicates that are in the same folders are one entry. Files whose copies differ in name or date are listed apart and not selected. TidyNAS shows which files are missing in the folder you keep, and can move them there.
+- **Comparison at a glance:** green, yellow and red show whether name, folder and date of the copies are the same, similar or different, and which part of the path differs.
+- **A suggested file to keep,** with the reason. A copy that was sorted into a folder of its own beats one in a general, backup or upload folder. **Keep this one** picks another copy, for example because its name says more.
+- **Side by side:** open the copies of a photo large, next to each other.
+- **Remove emptied folders** together with their files, and **rename folders** right from the list.
+- **Intentional duplicates:** mark a group with *Keep all*, or allow duplicates between two folders. A group only comes back when there are more copies than before, also after files were renamed or moved.
+
+![Two copies of a photo side by side](docs/screenshots/compare.png)
+
+### Similar files
+
+- **Photos:** the same picture in another size, quality or format, such as messenger copies, and series taken within seconds. Compare resolution, size and metadata, and look at the pictures side by side, also at full size, where they move together.
+- **Videos:** the same video in another resolution, quality or format, by its length and by pictures from inside. This needs FFmpeg, for example the package from [SynoCommunity](https://synocommunity.com/). Without it, TidyNAS compares the preview DSM made and the name.
+- **Music:** the same song in another format or bitrate, by artist, title and length.
+- **Documents:** the same text in another format or version, such as a PDF and its Word file. TidyNAS reads PDF, Word, Excel, PowerPoint, LibreOffice, EPUB, RTF and text files.
+
+Only the suggested file is selected to stay. Without a clear suggestion, you choose what to keep.
+
+![Similar photos: the original and a smaller messenger copy](docs/screenshots/similar.png)
+
+### Photo review
+
+Go through thumbnails of duplicates, of a whole folder, or of probable clutter such as screenshots, photographed receipts and blurred or dark photos, and mark only what you want to keep. Keyboard shortcuts make it quick. Photos that were not on the screen are left alone.
+
+![Photo review with one copy of each group marked to keep](docs/screenshots/review.png)
+
+### Disk space
+
+See which folders and files take up the most space, step into them, and move what you don't need to the quarantine. Empty folders are listed too, also those left over after a cleanup.
+
+![The largest files on the NAS](docs/screenshots/space.png)
+
+### Quarantine
+
+Every removed file can be restored until you delete it permanently. The list shows where each file came from and which file was kept in its place, and sorts by time, name, type or size.
+
+![The quarantine with the file that was kept for each one](docs/screenshots/quarantine.png)
+
+### Scans
+
+- **Quick rescans:** only new and changed files are read again.
+- **Automatic scans** every day or week at a chosen hour.
+- **Pause and continue,** also after a restart of the NAS.
+- **Leave things out:** folders by path, and folder and file names wherever they are, also with `*` and `?`, such as `node_modules` or `*.backup`. Duplicates that are only inside software projects are hidden.
+
+![Choosing the shared folders to scan](docs/screenshots/folders.png)
+
+## How your files stay safe
+
+- **Nothing is deleted automatically.** Removed files go to a quarantine. The space is only freed when you delete them there permanently.
+- **Checked right before it moves.** Before a duplicate is removed, TidyNAS reads it and the copy that stays once more, and refuses if they differ or if no intact copy is left.
+- **Undo** after every cleanup, and **Restore** in the quarantine at any time.
+- **Never overwrites:** if a name is already taken, the moved file gets a number.
+- **Only what you allow:** TidyNAS runs as its own system user and can only open the shared folders that you give it access to. Reading is enough to find files.
+- **No port of its own:** TidyNAS opens in a window of DSM and uses your DSM session, with the same encryption as the rest of DSM. Only members of the administrators group can use it.
+
+The quarantine is the hidden folder `.tidynas-quarantine` in each shared folder, with the original subfolders inside.
 
 ## Install
 
-Requires DSM 7.0 or newer.
+You need **DSM 7.0 or newer** and a NAS with an **Intel or AMD CPU** (`x86_64`, such as the DS224+ or DS920+) or a **64-bit ARM CPU** (`armv8`, such as the DS223 or DS124).
 
-1. In DSM, open **Package Center > Settings > Package Sources** and choose **Add**.
-2. Enter the name `TidyNAS` and the location `https://schoaf.github.io/TidyNAS/index.json`.
-3. Open **Community**, install **TidyNAS** and confirm the warning about the unknown publisher.
+### From the package source (recommended)
 
-Package Center then also offers new versions as updates. It can take hours until DSM notices one. **Check for updates** in TidyNAS makes DSM read all your package sources right away.
+With the package source, Package Center also offers the updates.
 
-To install by hand instead, download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases) and use **Manual Install**: `x86_64` for Intel and AMD models such as the DS224+, `armv8` for 64-bit ARM models such as the DS223.
+1. In DSM, open **Package Center > Settings > General** and set **Trust Level** to **Any publisher**. Packages from outside Synology's own catalog need this.
+2. In **Package Center > Settings > Package Sources**, choose **Add**, enter the name `TidyNAS` and the location:
 
-## Set up
+   ```
+   https://schoaf.github.io/TidyNAS/index.json
+   ```
 
-1. Open **TidyNAS** from the main menu of DSM. Only members of the administrators group can use it. Accounts from a domain or LDAP directory are not supported yet.
+3. Open **Community** in Package Center, install **TidyNAS** and confirm the note about the unknown publisher.
+
+It can take hours until DSM notices a new version. **Check for updates** in TidyNAS makes DSM read all package sources right away.
+
+### By hand
+
+Download the `.spk` for your CPU from the [releases](https://github.com/Schoaf/TidyNAS/releases) and choose **Manual Install** in Package Center. The file `SHA256SUMS` of each release lets you check the download.
+
+## First steps
+
+1. Open **TidyNAS** from the main menu of DSM.
 2. Under **Folders**, allow TidyNAS to open your shared folders, one by one or all at once. *Reading* is enough to find files, *cleaning up* is needed to move them.
-3. Choose the folders to scan, then start the scan.
+3. Choose the folders to scan and choose **Scan now**. The first scan reads every file once. Later scans are much quicker.
+4. Look through **Duplicates**, **Similar** and **Disk space**, and choose what to remove. You can start once step 1 of the scan is done.
+5. When you are sure, delete the files permanently under **Quarantine** to free the space.
 
-TidyNAS runs as its own system user, because it also works while nobody is signed in. You can take away its access at any time in **Control Panel > Shared Folder > Edit > Permissions > System internal user**.
+## Questions and answers
 
-Folders that start with `@`, and `#recycle` and `#snapshot`, are skipped.
+**Does TidyNAS delete anything on its own?**
+No. It only moves files to the quarantine when you tell it to, and only deletes them when you choose to delete them permanently.
 
-## Quarantine
+**Why do I have to set the trust level to "Any publisher"?**
+By default, DSM only installs packages from Synology and its partners. TidyNAS is a community package. Its source code is public, and the packages are built from it on GitHub.
 
-Removed files are moved to the hidden folder `.tidynas-quarantine` in the same shared folder, with their original subfolders. They still take up space until you delete them permanently under **Quarantine**. Nothing is deleted automatically.
+**Which folders does TidyNAS skip?**
+Folders that start with `@` (such as DSM's thumbnails in `@eaDir`), `#recycle`, `#snapshot`, the quarantine itself, and everything you leave out under **Folders**.
 
-Restore or delete them before you uninstall TidyNAS. Afterwards, only an administrator can reach this folder, for example over SSH.
+**Why are some photos without a preview?**
+TidyNAS makes previews of JPEG, PNG and similar photos itself. For HEIC and raw photos it uses the thumbnails DSM creates, for example for Synology Photos. When you review a whole folder, photos without a preview are left alone.
 
-Previews of HEIC and raw photos come from the thumbnails that DSM creates, for example for Synology Photos.
+**What about Synology Photos, Drive or Hyper Backup?**
+TidyNAS moves files like File Station does, so these apps see a moved file as gone. It does not look into the databases of other apps.
 
-## Security
+**How much does a scan load the NAS?**
+A scan runs with the lowest priority and gives way to everything else. The first scan of a large collection can take hours. You can pause it at any time.
 
-TidyNAS runs in a window of DSM and uses your DSM session, so there is no second login. It opens no port of its own: every request goes through DSM, with the same encryption as the rest of DSM.
+**Can I take away the access again?**
+Yes, in **Control Panel > Shared Folder > Edit > Permissions > System internal user**, or by uninstalling TidyNAS.
 
-## Build
+**What happens when I uninstall TidyNAS?**
+Your files stay where they are. Restore or delete the quarantine first: after uninstalling, only an administrator can reach `.tidynas-quarantine`, for example over SSH.
 
-Requires Go and Python 3.
+**Are domain or LDAP accounts supported?**
+Not yet. TidyNAS can be used by local accounts in the administrators group.
 
-```sh
-go test ./...
-python3 tools/build_spk.py
-```
+## Help and feedback
 
-The packages are written to `dist/`.
+- Found a bug or have an idea? Open an [issue](https://github.com/Schoaf/TidyNAS/issues).
+- Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
-To release, set the version in `VERSION`, commit, and push a matching tag such as `v0.1.0`. The pipeline publishes the GitHub release and updates the package source.
+## Contributing
+
+Contributions are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and release TidyNAS.
+
+The screenshots show made-up sample files and pictures that were drawn for them.
 
 ## License
 
-[GPL-3.0](LICENSE)
+TidyNAS is free software under the [GPL-3.0](LICENSE).

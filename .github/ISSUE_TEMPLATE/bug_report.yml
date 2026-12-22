@@ -1,0 +1,31 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Screenshots help.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TidyNAS version
+      description: Shown in Package Center, or under "Check for updates" in TidyNAS.
+      placeholder: "0.28.4"
+    validations:
+      required: true
+  - type: input
+    id: nas
+    attributes:
+      label: NAS model and DSM version
+      placeholder: "DS224+, DSM 7.2.2"
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example the number of files, or messages from the DSM log center. Please remove private names and paths.
