@@ -78,3 +78,30 @@ func TestProjectsAreNotListed(t *testing.T) {
 	nas.scan()
 	nas.expectGroups("home/two/deep/copy.txt home/Downloads/copy.txt", "home/two/deep/lib.js home/one/src/lib.js")
 }
+
+func TestSkippedPatterns(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("home/a/report.doc.backup", "old")
+	nas.write("home/b/report.doc.backup", "old")
+	nas.write("home/a/[draft].txt", "same")
+	nas.write("home/b/[draft].txt", "same")
+	nas.write("home/a/cache-1/x.bin", "cache")
+	nas.write("home/b/cache-2/x.bin", "cache")
+	nas.scan()
+	nas.expectGroups("home/a/cache-1/x.bin home/b/cache-2/x.bin", "home/a/[draft].txt home/b/[draft].txt",
+		"home/a/report.doc.backup home/b/report.doc.backup")
+
+	handler := nas.handler()
+	for _, body := range []string{`{"files":["*"]}`, `{"names":["*.*"]}`} {
+		expectStatus(t, send(t, handler, "PUT", "/api/skipped", body), 400)
+	}
+	expectStatus(t, send(t, handler, "PUT", "/api/skipped", `{"files":["*.backup"],"names":["cache-?"]}`), 200)
+	nas.expectGroups("home/a/[draft].txt home/b/[draft].txt")
+	nas.scan()
+	nas.expectGroups("home/a/[draft].txt home/b/[draft].txt")
+
+	// Brackets are part of the name.
+	expectStatus(t, send(t, handler, "PUT", "/api/skipped", `{"files":["[draft]*"]}`), 200)
+	nas.scan()
+	nas.expectGroups("home/a/cache-1/x.bin home/b/cache-2/x.bin", "home/a/report.doc.backup home/b/report.doc.backup")
+}

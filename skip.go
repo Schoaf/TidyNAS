@@ -2,9 +2,11 @@ package main
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -33,12 +35,34 @@ func (s *store) skipped() (skipped, error) {
 	return settings, err
 }
 
+// isPattern tells whether a name has wildcards: * for any characters, ? for one.
+func isPattern(name string) bool { return strings.ContainsAny(name, "*?") }
+
+// matchesName tells whether a name is one of the names or fits one of the patterns.
+func matchesName(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(candidate string) bool {
+		if !isPattern(candidate) {
+			return candidate == name
+		}
+		// Only * and ? are wildcards. Brackets and backslashes are part of the name.
+		pattern := strings.NewReplacer(`\`, `\\`, "[", `\[`).Replace(candidate)
+		isMatch, _ := path.Match(pattern, name)
+		return isMatch
+	})
+}
+
 func (k skipped) matchesFile(path string) bool {
-	return slices.Contains(k.Files, filepath.Base(path))
+	return matchesName(k.Files, filepath.Base(path))
 }
 
 func (k skipped) matches(path string) bool {
-	return slices.Contains(k.Names, filepath.Base(path)) || slices.Contains(k.Paths, path)
+	return matchesName(k.Names, filepath.Base(path)) || slices.Contains(k.Paths, path)
+}
+
+// isBelowName tells whether a file or folder is inside a folder with one of the names.
+func (k skipped) isBelowName(path string) bool {
+	parts := strings.Split(filepath.Dir(path), "/")
+	return slices.ContainsFunc(parts, func(part string) bool { return part != "" && matchesName(k.Names, part) })
 }
 
 // check cleans up what was entered and refuses what can't be a folder below a shared folder.
@@ -57,6 +81,8 @@ func (k skipped) check(volumes string) (skipped, error) {
 				continue
 			case name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || len(name) > 255:
 				return nil, badRequest(fmt.Sprintf("%q is no %s name. Enter names without a slash, such as %s.", name, what, example))
+			case strings.Trim(name, "*?.") == "":
+				return nil, badRequest(fmt.Sprintf("%q would leave out every %s. Add some letters, such as *.tmp.", name, what))
 			}
 			if !slices.Contains(found, name) {
 				found = append(found, name)
@@ -107,13 +133,22 @@ func (s *store) forgetSkipped(settings skipped) error {
 				return err
 			}
 		}
+		if err := forgetPatterns(tx, settings); err != nil {
+			return err
+		}
 		for _, name := range settings.Files {
+			if isPattern(name) {
+				continue
+			}
 			ending := "/" + name
 			if _, err := tx.Exec("DELETE FROM files WHERE substr(path, -?) = ?", utf8.RuneCountInString(ending), ending); err != nil {
 				return err
 			}
 		}
 		for _, name := range settings.Names {
+			if isPattern(name) {
+				continue
+			}
 			part := "/" + name + "/"
 			if _, err := tx.Exec("DELETE FROM files WHERE instr(path, ?) > 0", part); err != nil {
 				return err
@@ -124,6 +159,47 @@ func (s *store) forgetSkipped(settings skipped) error {
 		}
 		return nil
 	})
+}
+
+// forgetPatterns takes out what fits a name with wildcards. SQL can't match a single part of a path, so each one is looked at.
+func forgetPatterns(tx *sql.Tx, settings skipped) error {
+	patterns := skipped{
+		Names: slices.DeleteFunc(slices.Clone(settings.Names), func(name string) bool { return !isPattern(name) }),
+		Files: slices.DeleteFunc(slices.Clone(settings.Files), func(name string) bool { return !isPattern(name) }),
+	}
+	if len(patterns.Names)+len(patterns.Files) == 0 {
+		return nil
+	}
+	forget := func(table string, isForgotten func(string) bool) error {
+		rows, err := tx.Query("SELECT path FROM " + table)
+		if err != nil {
+			return err
+		}
+		gone := []string{}
+		for rows.Next() {
+			var path string
+			if err := rows.Scan(&path); err != nil {
+				rows.Close()
+				return err
+			}
+			if isForgotten(path) {
+				gone = append(gone, path)
+			}
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+		for _, path := range gone {
+			if _, err := tx.Exec("DELETE FROM "+table+" WHERE path = ?", path); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := forget("files", func(path string) bool { return patterns.matchesFile(path) || patterns.isBelowName(path) }); err != nil {
+		return err
+	}
+	return forget("folders", func(path string) bool { return patterns.matches(path) || patterns.isBelowName(path) })
 }
 
 func (a *app) showSkipped(*http.Request) (any, error) { return a.store.skippedWithProjects() }
