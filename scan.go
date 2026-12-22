@@ -218,11 +218,19 @@ func (s *scanner) scan(ctx context.Context, folders []string) error {
 // collect stores all files of the folders. Known hashes stay valid while size and time are the same.
 func (s *scanner) collect(ctx context.Context, folders []string, scan int64) error {
 	batch := make([]foundFile, 0, 500)
-	folderBatch := []string{}
+	folderBatch, projectBatch := []string{}, []string{}
 	flush := func() error {
 		err := s.store.transaction(func(tx *sql.Tx) error {
 			for _, folder := range folderBatch {
-				if _, err := tx.Exec("INSERT INTO folders (path, scan) VALUES (?, ?) ON CONFLICT (path) DO UPDATE SET scan = excluded.scan", folder, scan); err != nil {
+				if _, err := tx.Exec(`INSERT INTO folders (path, scan) VALUES (?, ?)
+					ON CONFLICT (path) DO UPDATE SET scan = excluded.scan, project = 0`, folder, scan); err != nil {
+					return err
+				}
+			}
+			// A project is always found after its folder, so it is marked after the folder is stored.
+			for _, folder := range projectBatch {
+				if _, err := tx.Exec(`INSERT INTO folders (path, scan, project) VALUES (?, ?, 1)
+					ON CONFLICT (path) DO UPDATE SET scan = excluded.scan, project = 1`, folder, scan); err != nil {
 					return err
 				}
 			}
@@ -256,7 +264,7 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 			}
 			return nil
 		})
-		batch, folderBatch = batch[:0], folderBatch[:0]
+		batch, folderBatch, projectBatch = batch[:0], folderBatch[:0], projectBatch[:0]
 		return err
 	}
 
@@ -274,6 +282,10 @@ func (s *scanner) collect(ctx context.Context, folders []string, scan int64) err
 		}
 		if item.isFolder {
 			folderBatch = append(folderBatch, item.file.path)
+			continue
+		}
+		if item.isProject {
+			projectBatch = append(projectBatch, item.file.path)
 			continue
 		}
 		if item.isUnreadable {
@@ -304,6 +316,7 @@ const walkers = 4
 type walkItem struct {
 	file         foundFile
 	isFolder     bool // file.path is a folder below a chosen one
+	isProject    bool // file.path is a folder of a software project
 	isUnreadable bool
 }
 
@@ -369,10 +382,12 @@ func (s *scanner) walk(ctx context.Context, folders []string, skip skipped) <-ch
 			send(walkItem{isUnreadable: true})
 		}
 		subfolders := []string{}
+		isProject := false
 		for _, entry := range entries {
 			if ctx.Err() != nil {
 				return nil
 			}
+			isProject = isProject || isProjectMark(entry.Name(), entry.IsDir())
 			path := filepath.Join(folder, entry.Name())
 			if entry.IsDir() {
 				if !isSkippedFolder(entry.Name()) && !skip.matches(path) {
@@ -394,6 +409,9 @@ func (s *scanner) walk(ctx context.Context, folders []string, skip skipped) <-ch
 			if !send(walkItem{file: foundFile{path, info.Size(), info.ModTime().UnixNano()}}) {
 				return nil
 			}
+		}
+		if isProject && !send(walkItem{file: foundFile{path: folder}, isProject: true}) {
+			return nil
 		}
 		// Reversed, so that the first one is read first.
 		slices.Reverse(subfolders)

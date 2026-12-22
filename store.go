@@ -95,6 +95,8 @@ var migrations = []string{`
 `, `
 	CREATE TABLE folders (path TEXT PRIMARY KEY, scan INTEGER NOT NULL);
 	CREATE TABLE removed_folders (batch TEXT NOT NULL, path TEXT NOT NULL);
+`, `
+	ALTER TABLE folders ADD COLUMN project INTEGER NOT NULL DEFAULT 0;
 `}
 
 type store struct {

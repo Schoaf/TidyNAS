@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"testing"
 )
 
@@ -45,4 +46,32 @@ func TestSkippedFolders(t *testing.T) {
 	nas.scan()
 	nas.expectGroups("home/Projects/one/lib/x.js home/Projects/two/lib/x.js", "home/app/node_modules/y.js home/web/node_modules/y.js",
 		"home/photo/a.jpg home/photo/b.jpg")
+}
+
+func TestProjectsAreNotListed(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.write("home/one/package.json", `{"name": "one"}`)
+	nas.write("home/one/src/lib.js", "library")
+	nas.write("home/two/.git/HEAD", "ref: refs/heads/main")
+	nas.write("home/two/deep/lib.js", "library")
+	nas.write("home/two/deep/copy.txt", "also outside")
+	nas.write("home/Downloads/copy.txt", "also outside")
+	nas.scan()
+	nas.expectGroups("home/two/deep/copy.txt home/Downloads/copy.txt")
+	settings, err := nas.store.skippedWithProjects()
+	if err != nil || settings.Projects != 2 {
+		t.Fatalf("skipped = %+v, %v", settings, err)
+	}
+
+	handler := nas.handler()
+	expectStatus(t, send(t, handler, "PUT", "/api/skipped", `{"areProjectsShown": true}`), 200)
+	nas.expectGroups("home/two/deep/copy.txt home/Downloads/copy.txt", "home/two/deep/lib.js home/one/src/lib.js")
+
+	// A project that is no project any more is listed again after the next scan.
+	expectStatus(t, send(t, handler, "PUT", "/api/skipped", `{}`), 200)
+	if err := os.Remove(nas.path("home/one/package.json")); err != nil {
+		t.Fatal(err)
+	}
+	nas.scan()
+	nas.expectGroups("home/two/deep/copy.txt home/Downloads/copy.txt", "home/two/deep/lib.js home/one/src/lib.js")
 }

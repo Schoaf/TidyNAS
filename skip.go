@@ -15,6 +15,9 @@ import (
 type skipped struct {
 	Paths []string `json:"paths"`
 	Names []string `json:"names"`
+	// AreProjectsShown lists duplicates that are only inside software projects too.
+	AreProjectsShown bool `json:"areProjectsShown"`
+	Projects         int  `json:"projects"` // found by the last scan, only for showing
 }
 
 func (s *store) skipped() (skipped, error) {
@@ -32,7 +35,7 @@ func (k skipped) check(volumes string) (skipped, error) {
 	if err != nil {
 		return k, err
 	}
-	result := skipped{Paths: []string{}, Names: []string{}}
+	result := skipped{Paths: []string{}, Names: []string{}, AreProjectsShown: k.AreProjectsShown}
 	for _, name := range k.Names {
 		name = strings.TrimSpace(name)
 		switch {
@@ -95,7 +98,15 @@ func (s *store) forgetSkipped(settings skipped) error {
 	})
 }
 
-func (a *app) showSkipped(*http.Request) (any, error) { return a.store.skipped() }
+func (a *app) showSkipped(*http.Request) (any, error) { return a.store.skippedWithProjects() }
+
+func (s *store) skippedWithProjects() (skipped, error) {
+	settings, err := s.skipped()
+	if err == nil {
+		err = s.QueryRow("SELECT count(*) FROM folders WHERE project = 1").Scan(&settings.Projects)
+	}
+	return settings, err
+}
 
 func (a *app) saveSkipped(r *http.Request) (any, error) {
 	var input skipped
@@ -119,5 +130,5 @@ func (a *app) saveSkipped(r *http.Request) (any, error) {
 		return nil, err
 	}
 	a.filesChanged()
-	return settings, nil
+	return a.store.skippedWithProjects()
 }

@@ -288,6 +288,10 @@ func (s *store) similarGroups(kind string) ([]cachedSimilar, error) {
 	if cached, isKnown := s.similarCache[kind]; isKnown {
 		return cached, nil
 	}
+	inProjects, err := s.projects()
+	if err != nil {
+		return nil, err
+	}
 	rows, err := s.Query(`SELECT number, files.path, files.size, files.mtime, files.hash, data, prints FROM similar
 		JOIN files ON files.path = similar.path
 		JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
@@ -298,11 +302,14 @@ func (s *store) similarGroups(kind string) ([]cachedSimilar, error) {
 	defer rows.Close()
 	all := []cachedSimilar{}
 	finish := func(files []analyzedFile) {
+		paths := make([]string, len(files))
+		for index, file := range files {
+			paths[index] = file.path
+		}
+		if inProjects.containsAll(paths) {
+			return
+		}
 		if group := newSimilarGroup(kind, files); len(group.Files) > 1 {
-			paths := make([]string, len(files))
-			for index, file := range files {
-				paths[index] = file.path
-			}
 			all = append(all, cachedSimilar{group, paths})
 		}
 	}

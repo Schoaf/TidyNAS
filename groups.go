@@ -72,7 +72,17 @@ func (g *groupIndex) all() ([]group, error) {
 	if err != nil {
 		return nil, err
 	}
-	groups := slices.Clone(g.found)
+	inProjects, err := g.store.projects()
+	if err != nil {
+		return nil, err
+	}
+	groups := slices.DeleteFunc(slices.Clone(g.found), func(candidate group) bool {
+		paths := make([]string, len(candidate.Files))
+		for index, file := range candidate.Files {
+			paths[index] = file.Path
+		}
+		return inProjects.containsAll(paths)
+	})
 	applyDecisions(groups, kept, rules)
 	g.groups = groups
 	return groups, nil
