@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // skipped are the folders that scans leave out: some by their path, others by their name wherever they are,
@@ -15,14 +16,25 @@ import (
 type skipped struct {
 	Paths []string `json:"paths"`
 	Names []string `json:"names"`
+	Files []string `json:"files"` // file names, wherever they are
 	// AreProjectsShown lists duplicates that are only inside software projects too.
 	AreProjectsShown bool `json:"areProjectsShown"`
 	Projects         int  `json:"projects"` // found by the last scan, only for showing
+	// Libraries are the usual names of library folders, which can be added with one click. Only for showing.
+	Libraries []string `json:"libraries,omitempty"`
 }
 
 func (s *store) skipped() (skipped, error) {
-	settings := skipped{Paths: []string{}, Names: []string{}}
-	return settings, s.setting("skipped", &settings)
+	settings := skipped{Paths: []string{}, Names: []string{}, Files: []string{}}
+	err := s.setting("skipped", &settings)
+	if settings.Files == nil { // saved before there were file names
+		settings.Files = []string{}
+	}
+	return settings, err
+}
+
+func (k skipped) matchesFile(path string) bool {
+	return slices.Contains(k.Files, filepath.Base(path))
 }
 
 func (k skipped) matches(path string) bool {
@@ -35,18 +47,29 @@ func (k skipped) check(volumes string) (skipped, error) {
 	if err != nil {
 		return k, err
 	}
-	result := skipped{Paths: []string{}, Names: []string{}, AreProjectsShown: k.AreProjectsShown}
-	for _, name := range k.Names {
-		name = strings.TrimSpace(name)
-		switch {
-		case name == "":
-			continue
-		case name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || len(name) > 255:
-			return k, badRequest(fmt.Sprintf("%q is no folder name. Enter names without a slash, such as node_modules.", name))
+	result := skipped{Paths: []string{}, Names: []string{}, Files: []string{}, AreProjectsShown: k.AreProjectsShown}
+	names := func(input []string, what, example string) ([]string, error) {
+		found := []string{}
+		for _, name := range input {
+			name = strings.TrimSpace(name)
+			switch {
+			case name == "":
+				continue
+			case name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || len(name) > 255:
+				return nil, badRequest(fmt.Sprintf("%q is no %s name. Enter names without a slash, such as %s.", name, what, example))
+			}
+			if !slices.Contains(found, name) {
+				found = append(found, name)
+			}
 		}
-		if !slices.Contains(result.Names, name) {
-			result.Names = append(result.Names, name)
-		}
+		slices.Sort(found)
+		return found, nil
+	}
+	if result.Names, err = names(k.Names, "folder", "node_modules"); err != nil {
+		return k, err
+	}
+	if result.Files, err = names(k.Files, "file", ".DS_Store"); err != nil {
+		return k, err
 	}
 	for _, path := range k.Paths {
 		path = strings.TrimSpace(path)
@@ -70,7 +93,6 @@ func (k skipped) check(volumes string) (skipped, error) {
 		return slices.ContainsFunc(result.Paths, func(other string) bool { return other != path && isInside(path, other) })
 	})
 	slices.Sort(result.Paths)
-	slices.Sort(result.Names)
 	return result, nil
 }
 
@@ -82,6 +104,12 @@ func (s *store) forgetSkipped(settings skipped) error {
 				return err
 			}
 			if _, err := tx.Exec("DELETE FROM folders WHERE path = ? OR (path >= ? || '/' AND path < ? || '0')", path, path, path); err != nil {
+				return err
+			}
+		}
+		for _, name := range settings.Files {
+			ending := "/" + name
+			if _, err := tx.Exec("DELETE FROM files WHERE substr(path, -?) = ?", utf8.RuneCountInString(ending), ending); err != nil {
 				return err
 			}
 		}
@@ -102,6 +130,7 @@ func (a *app) showSkipped(*http.Request) (any, error) { return a.store.skippedWi
 
 func (s *store) skippedWithProjects() (skipped, error) {
 	settings, err := s.skipped()
+	settings.Libraries = libraryFolders
 	if err == nil {
 		err = s.QueryRow("SELECT count(*) FROM folders WHERE project = 1").Scan(&settings.Projects)
 	}

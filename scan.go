@@ -399,7 +399,7 @@ func (s *scanner) walk(ctx context.Context, folders []string, skip skipped) <-ch
 				}
 				continue
 			}
-			if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), partPrefix) {
+			if !entry.Type().IsRegular() || strings.HasPrefix(entry.Name(), partPrefix) || skip.matchesFile(path) {
 				continue
 			}
 			info, err := entry.Info()

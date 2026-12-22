@@ -28,6 +28,12 @@ func isProjectMark(name string, isFolder bool) bool {
 	return slices.Contains(names, name) || slices.ContainsFunc(endings, func(ending string) bool { return strings.HasSuffix(name, ending) })
 }
 
+// libraryFolders are the usual names of folders with libraries, tools and builds of software projects.
+var libraryFolders = []string{
+	"node_modules", "bower_components", "vendor", "Pods", "Carthage", ".venv", "venv", "__pycache__", ".tox",
+	".gradle", ".idea", ".vscode", ".dart_tool", ".pub-cache", ".next", ".nuxt", "build", "dist", "target", "obj",
+}
+
 // projects are the folders of software projects, as of the last scan.
 type projects map[string]bool
 

@@ -47,21 +47,33 @@ function automationPanel() {
 function skippedPanel() {
   const lines = (text) => text.split("\n").map((line) => line.trim()).filter(Boolean);
   const paths = h("textarea", { rows: 3, "aria-label": "Folders to leave out", placeholder: "/volume1/home/Projects" });
-  const names = h("textarea", { rows: 2, "aria-label": "Folder names to leave out", placeholder: "node_modules\n.git" });
+  const names = h("textarea", { rows: 4, "aria-label": "Folder names to leave out", placeholder: "node_modules\n.git" });
+  const files = h("textarea", { rows: 2, "aria-label": "File names to leave out", placeholder: ".DS_Store\nThumbs.db" });
   const isHidingProjects = h("input", { type: "checkbox", checked: true });
   const projectCount = h("span", { class: "muted" });
+  let libraries = [];
+  // Only fills in the names. They take effect with Save, and can be changed before.
+  const addLibraries = h("button", {
+    onclick: () => {
+      const known = lines(names.value);
+      names.value = [...known, ...libraries.filter((name) => !known.includes(name))].join("\n");
+      names.focus();
+    },
+  }, "Add the usual library folders");
   const save = h("button", { class: "primary" }, "Save");
   const problem = h("p", { class: "error", role: "alert", hidden: true });
   const show = (settings) => {
     paths.value = settings.paths.join("\n");
     names.value = settings.names.join("\n");
+    files.value = settings.files.join("\n");
     isHidingProjects.checked = !settings.areProjectsShown;
+    libraries = settings.libraries ?? [];
     projectCount.textContent = ` (${formatCount(settings.projects, "project")} found by the last scan)`;
   };
   save.addEventListener("click", () => run(save, async () => {
     problem.hidden = true;
     try {
-      show(await api("PUT", "skipped", { paths: lines(paths.value), names: lines(names.value), areProjectsShown: !isHidingProjects.checked }));
+      show(await api("PUT", "skipped", { paths: lines(paths.value), names: lines(names.value), files: lines(files.value), areProjectsShown: !isHidingProjects.checked }));
       toast("Saved. The lists show the change right away.");
     } catch (error) {
       problem.textContent = error.message;
@@ -71,9 +83,11 @@ function skippedPanel() {
   run(null, async () => show(await api("GET", "skipped")));
   return h("section", { class: "panel" },
     h("h2", {}, "Folders to leave out"),
-    h("p", { class: "muted" }, "Scans don't look into these folders, for example projects that share the same libraries. Their files leave the lists right away, and nothing in them is cleaned up."),
+    h("p", { class: "muted" }, "Scans don't look into these folders and files, for example projects that share the same libraries. Their files leave the lists right away, and nothing in them is cleaned up."),
     h("label", { class: "stack" }, "Full paths, one per line. Subfolders are left out too.", paths),
     h("label", { class: "stack" }, "Folder names, one per line, wherever they are", names),
+    h("div", { class: "row" }, addLibraries),
+    h("label", { class: "stack" }, "File names, one per line, wherever they are", files),
     h("label", {}, isHidingProjects, " Don't list duplicates that are only inside software projects", projectCount),
     h("p", { class: "muted" }, "A folder is a software project when it has a file such as package.json, go.mod, pom.xml or Cargo.toml, or a .git folder. Files that are also outside of projects are still listed."),
     problem,
