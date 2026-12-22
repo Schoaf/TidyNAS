@@ -292,7 +292,7 @@ func TestRemoveEmptiedFolder(t *testing.T) {
 		EmptyFolders: []string{nas.path("photo/copy"), nas.path("photo/mixed")},
 	})
 	result := nas.result(batch)
-	if result.Done != 2 || len(result.Failed) != 1 || result.Failed[0].Message != errFolderNotEmpty.Error() {
+	if result.Done != 2 || len(result.Failed) != 0 {
 		t.Errorf("result = %+v, want 2 done and the mixed folder kept", result)
 	}
 	nas.expectFiles(map[string]bool{"photo/copy": false, "photo/mixed/own.txt": true, "photo/mixed/b.jpg": false})

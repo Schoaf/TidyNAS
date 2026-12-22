@@ -26,6 +26,8 @@ type clusterFolder struct {
 	FileCount     int        `json:"fileCount"`
 	OnlyHereCount int        `json:"onlyHereCount"`
 	OnlyHere      []onlyHere `json:"onlyHere"` // empty when there are too many
+	// Contents counts the files in it and in the folders below it, without leftovers. The folder can go only when all of them go.
+	Contents int `json:"contents"`
 }
 
 // cluster holds all groups whose copies are in the same folders. The first folder is the suggested one to keep.
@@ -104,6 +106,9 @@ func (s *store) describeFolders(found *cluster) error {
 			return err
 		}
 		folder.FileCount = len(files[index])
+		if folder.Contents, err = s.contentCount(folder.Path); err != nil {
+			return err
+		}
 		for _, file := range files[index] {
 			if file.hash != "" && !slices.Contains(folders[file.hash], folder.Path) {
 				folders[file.hash] = append(folders[file.hash], folder.Path)

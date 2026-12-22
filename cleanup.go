@@ -38,7 +38,7 @@ type cleanupRequest struct {
 	Moves   []moveRequest    `json:"moves"`
 	Similar []similarCleanup `json:"similar"`
 	Folders []folderSize     `json:"folders"` // to remove with everything in them
-	// EmptyFolders are removed after the files, but only if nothing but leftovers is left in them.
+	// EmptyFolders are removed after the files, but only if nothing but leftovers is left in them. Otherwise they stay.
 	EmptyFolders []string `json:"emptyFolders"`
 }
 
@@ -237,10 +237,8 @@ func (c *cleaner) clean(request cleanupRequest) string {
 			result.Done++
 		}
 		for _, folder := range request.EmptyFolders {
-			if err := c.removeEmptyFolder(folder, result.Batch); err != nil {
-				if errors.Is(err, errNotEmpty) {
-					err = errFolderNotEmpty
-				}
+			// A file that came after the scan, or one that failed, keeps the folder. That is no error.
+			if err := c.removeEmptyFolder(folder, result.Batch); err != nil && !errors.Is(err, errNotEmpty) {
 				result.fail(folder, err)
 			}
 		}
@@ -254,8 +252,6 @@ func (c *cleaner) clean(request cleanupRequest) string {
 	}
 	return c.enqueue(job)
 }
-
-var errFolderNotEmpty = userError{message: "The folder stays, because other files are still in it."}
 
 var errNoOtherCopy = userError{message: "Not removed, because no other intact copy was found."}
 

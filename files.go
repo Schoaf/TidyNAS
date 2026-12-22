@@ -61,6 +61,26 @@ func (s *store) filesInFolder(folder string) ([]indexedFile, error) {
 	return slices.DeleteFunc(files, func(file indexedFile) bool { return isSystemFile(filepath.Base(file.path)) }), err
 }
 
+// contentCount counts the files in a folder and below it that make it full, as of the last scan.
+func (s *store) contentCount(folder string) (int, error) {
+	rows, err := s.Query("SELECT path FROM files WHERE "+belowFolder, folder, folder)
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	count := 0
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return 0, err
+		}
+		if !isLeftover(filepath.Base(path), false) {
+			count++
+		}
+	}
+	return count, rows.Err()
+}
+
 type photo struct {
 	fileRef
 	Size int64 `json:"size"`

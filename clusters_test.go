@@ -39,6 +39,7 @@ func (n *testNAS) clusters() clusterPage {
 func TestClusters(t *testing.T) {
 	nas := newTestNAS(t)
 	nas.writeHoliday()
+	nas.write(upload+"/sub/extra.jpg", "only in the subfolder")
 	nas.write("photo/one.mov", "a single big duplicate, larger than all the others together")
 	nas.write("photo/other/one.mov", "a single big duplicate, larger than all the others together")
 	nas.scan()
@@ -51,10 +52,10 @@ func TestClusters(t *testing.T) {
 		t.Fatalf("cluster = %+v", found)
 	}
 	keep, other := found.Folders[0], found.Folders[1]
-	if keep.Path != nas.path(holiday) || keep.FileCount != 3 || keep.OnlyHereCount != 0 {
+	if keep.Path != nas.path(holiday) || keep.FileCount != 3 || keep.Contents != 3 || keep.OnlyHereCount != 0 {
 		t.Errorf("folder to keep = %+v", keep)
 	}
-	if other.FileCount != 5 || other.OnlyHereCount != 2 || len(other.OnlyHere) != 2 || other.OnlyHere[0].Path != nas.path(upload+"/4.jpg") {
+	if other.FileCount != 5 || other.Contents != 6 || other.OnlyHereCount != 2 || len(other.OnlyHere) != 2 || other.OnlyHere[0].Path != nas.path(upload+"/4.jpg") {
 		t.Errorf("other folder = %+v", other)
 	}
 	expectStatus(t, send(t, nas.handler(), http.MethodGet, "/api/clusters?type=photo", ""), http.StatusOK)

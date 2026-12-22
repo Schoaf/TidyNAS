@@ -24,11 +24,12 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
     type: "checkbox", "aria-label": `Clean up ${nameOf(group.files[0].path)}`, onchange: () => { updateParts(); updateButton(); },
   }));
   const folderMarks = folders.map(() => trashMark());
-  // A folder whose files all go can go with them. The server removes it only if nothing else is left in it.
-  const isEmptied = folders.map(() => false);
+  // A folder whose files all go, also those below it, can go with them. The server removes it only if nothing else is left in it.
   const folderBoxes = paths.map((path) => h("input", { type: "checkbox", checked: true, "aria-label": `Also remove the folder ${path}`, onchange: () => updateButton() }));
   const folderOptions = folderBoxes.map((box) => h("label", { class: "compare", hidden: true }, box, " Also remove the folder"));
-  const isFolderOffered = (index) => isEmptied[index] && !keepBoxes[index].checked && groupBoxes.every((box) => box.checked);
+  const goingFiles = () => new Set(groups.filter((_, index) => groupBoxes[index].checked).flatMap((group) => removedFiles(group)));
+  const isFolderOffered = (index, goes = goingFiles()) => !keepBoxes[index].checked
+    && [...goes].filter((file) => folderOf(file) === paths[index]).length === folders[index].contents;
   const fileMarks = []; // {mark, group, file, index}, filled when a list of files opens
   const moving = h("div");
   let moves = []; // {box, file}
@@ -60,12 +61,12 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   });
   // A folder shows a trash icon when files of it go, each file when it goes itself.
   const updateMarks = () => {
-    const goes = new Set(groups.filter((_, index) => groupBoxes[index].checked).flatMap((group) => removedFiles(group)));
+    const goes = goingFiles();
     folderMarks.forEach((mark, index) => {
       mark.hidden = keepBoxes[index].checked || ![...goes].some((file) => folderOf(file) === paths[index]);
     });
     for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
-    folderOptions.forEach((option, index) => { option.hidden = !isFolderOffered(index); });
+    folderOptions.forEach((option, index) => { option.hidden = !isFolderOffered(index, goes); });
   };
   // A folder with files that are only there can still go as a whole, when those files aren't needed.
   const removeFolder = async (path) => {
@@ -103,13 +104,11 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
     folders.forEach((folder, index) => {
       const note = notes[index];
       note.hidden = isOneFolder || !kept.length || keepBoxes[index].checked;
-      isEmptied[index] = false;
       if (note.hidden) return;
       const isListed = folder.onlyHere.length === folder.onlyHereCount;
       const onlyHere = folder.onlyHere.filter((file) => !kept.some((path) => file.in.includes(path)));
       missing.push(...onlyHere);
       const isComplete = isListed && !onlyHere.length;
-      isEmptied[index] = isComplete;
       note.className = `compare ${isComplete ? "same" : "similar"}`;
       if (isComplete) note.textContent = "Everything in here is also in a kept folder";
       else if (isListed) {
