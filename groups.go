@@ -2,6 +2,8 @@ package main
 
 import (
 	"cmp"
+	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -150,7 +152,35 @@ func init() {
 }
 
 func fileType(path string) string {
-	return cmp.Or(fileTypes[strings.ToLower(filepath.Ext(path))], "other")
+	extension := strings.ToLower(filepath.Ext(path))
+	if extension == ".ts" && !isTransportStream(path) {
+		return "other" // TypeScript
+	}
+	return cmp.Or(fileTypes[extension], "other")
+}
+
+// tsKinds remembers what each .ts file is, so that it is read only once.
+var tsKinds sync.Map
+
+// isTransportStream tells a video recording from a TypeScript file, which has the same extension.
+// A transport stream is made of packets of 188 bytes, each starting with 0x47. TypeScript is text.
+func isTransportStream(path string) bool {
+	if strings.HasSuffix(strings.ToLower(path), ".d.ts") {
+		return false
+	}
+	if known, isKnown := tsKinds.Load(path); isKnown {
+		return known.(bool)
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return true // as before, by the extension
+	}
+	defer file.Close()
+	start := make([]byte, 189)
+	count, _ := io.ReadFull(file, start)
+	isStream := count > 0 && start[0] == 0x47 && (count < len(start) || start[188] == 0x47)
+	tsKinds.Store(path, isStream)
+	return isStream
 }
 
 type groupQuery struct {
