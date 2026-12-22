@@ -30,16 +30,21 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   const goingFiles = () => new Set(groups.filter((_, index) => groupBoxes[index].checked).flatMap((group) => removedFiles(group)));
   const isFolderOffered = (index, goes = goingFiles()) => !keepBoxes[index].checked
     && [...goes].filter((file) => folderOf(file) === paths[index]).length === folders[index].contents;
-  const fileMarks = []; // {mark, group, file, index}, filled when a list of files opens
+  const fileMarks = []; // {mark, keep, group, file}, filled when a list of files opens
   const moving = h("div");
   let moves = []; // {box, file}
 
   const keptFolders = () => paths.filter((_, index) => keepBoxes[index].checked);
 
+  // A copy chosen to stay, for example because its name says more, by group. It takes the place of a copy in a kept folder.
+  const chosen = new Map();
   // In each kept folder one copy stays, all others go.
   const removedFiles = (group) => {
     const open = new Set(keptFolders());
-    return group.files.filter((file) => !open.delete(folderOf(file)));
+    const stays = group.files.filter((file) => open.delete(folderOf(file)));
+    const copy = chosen.get(group);
+    if (copy && !stays.includes(copy)) stays.splice(0, 1, copy);
+    return group.files.filter((file) => !stays.includes(file));
   };
   const request = () => {
     const [target] = keptFolders();
@@ -62,10 +67,15 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   // A folder shows a trash icon when files of it go, each file when it goes itself.
   const updateMarks = () => {
     const goes = goingFiles();
+    // A kept folder loses a file only when another copy was chosen to stay.
     folderMarks.forEach((mark, index) => {
-      mark.hidden = keepBoxes[index].checked || ![...goes].some((file) => folderOf(file) === paths[index]);
+      mark.hidden = isOneFolder || ![...goes].some((file) => folderOf(file) === paths[index]
+        && (!keepBoxes[index].checked || chosen.has(groups.find((group) => group.files.includes(file)))));
     });
-    for (const { mark, file } of fileMarks) mark.hidden = !goes.has(file);
+    for (const { mark, keep, group, file } of fileMarks) {
+      mark.hidden = !goes.has(file);
+      keep.hidden = !removedFiles(group).includes(file); // also before the file is checked
+    }
     folderOptions.forEach((option, index) => { option.hidden = !isFolderOffered(index, goes); });
   };
   // A folder with files that are only there can still go as a whole, when those files aren't needed.
@@ -85,9 +95,20 @@ export function clusterPanel({ folders, groups, keepReason }, reload, afterClean
   };
   const markFor = (file) => {
     const mark = trashMark();
-    fileMarks.push({ mark, file });
+    const group = groups.find((candidate) => candidate.files.includes(file));
+    const keep = h("button", {
+      class: "link keep-copy", title: "Keep this copy instead of the one in the kept folder",
+      onclick: (event) => {
+        event.preventDefault(); // not the checkbox of the label
+        chosen.set(group, file);
+        groupBoxes[groups.indexOf(group)].checked = true;
+        updateParts();
+        updateButton();
+      },
+    }, "Keep this one");
+    fileMarks.push({ mark, keep, group, file });
     queueMicrotask(updateMarks);
-    return mark;
+    return { mark, keep };
   };
   const updateButton = () => {
     updateMarks();
@@ -212,10 +233,13 @@ function partSection({ comparison, items, isSelected }, hasOthers, groupBoxes, m
     if (list.children.length) return;
     list.append(...items.map(({ group, index, comparison: own }) => h("li", {},
       h("label", { class: "row grow path" }, groupBoxes[index], picture(group, "tiny", showGroup),
-        h("span", { class: "grow" }, group.files.map((file) => h("span", { class: "copy" },
-          markFor(file), markedPath(file, own, true), " ", fileStationLink(file.path), " ",
-          h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
-          file.isNew && h("span", { class: "badge new" }, "New copy"))))),
+        h("span", { class: "grow" }, group.files.map((file) => {
+          const { mark, keep } = markFor(file);
+          return h("span", { class: "copy" },
+            mark, markedPath(file, own, true), " ", fileStationLink(file.path), " ",
+            h("span", { class: `part ${own.date[0]}` }, new Date(file.modified).toLocaleString()),
+            file.isNew && h("span", { class: "badge new" }, "New copy"), " ", keep);
+        }))),
       h("span", { class: "muted" }, `${group.files.length} × ${formatSize(group.size)}`))));
   };
   const details = h("details", { ontoggle: () => details.open && fill() },
