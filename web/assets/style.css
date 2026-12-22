@@ -175,3 +175,8 @@ button.fold { width: 1.8rem; font-size: 1.2rem; line-height: 1; }
 label.stack { display: grid; gap: .25rem; margin: .5rem 0; }
 label.stack textarea { width: 100%; font: inherit; padding: .35rem .5rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--panel); color: inherit; resize: vertical; }
 button.keep-copy { padding: 0 .4em; font-size: .85em; line-height: 1.6; }
+table.quarantine th button.sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+table.quarantine .number { text-align: right; white-space: nowrap; }
+table.quarantine td { vertical-align: top; }
+table.quarantine td.actions { white-space: nowrap; text-align: right; }
+table.quarantine td.actions button + button { margin-left: .4rem; }

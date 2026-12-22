@@ -410,6 +410,7 @@ type quarantined struct {
 	Original string    `json:"original"`
 	Size     int64     `json:"size"`
 	Moved    time.Time `json:"moved"`
+	Type     string    `json:"type"`
 	stored   string
 	hash     string
 	mtime    int64
@@ -438,6 +439,7 @@ func (s *store) quarantined(filter quarantineFilter) ([]quarantined, error) {
 			return nil, err
 		}
 		item.Moved = time.Unix(moved, 0)
+		item.Type = fileType(item.Original)
 		result = append(result, item)
 	}
 	return result, rows.Err()
