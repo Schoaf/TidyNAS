@@ -1,5 +1,5 @@
 #!/bin/sh
-# Called by DSM with start, stop or status.
+# Called by DSM with start, stop, status or log.
 
 DAEMON="${SYNOPKG_PKGDEST:-/var/packages/TidyNAS/target}/bin/tidynas"
 VAR_DIR="${SYNOPKG_PKGVAR:-/var/packages/TidyNAS/var}"
@@ -42,5 +42,7 @@ case "$1" in
         [ -f "$PID_FILE" ] && exit 1
         exit 3
         ;;
+    # Package Center shows the file that this names.
+    log) echo "$LOG_FILE" ;;
 esac
 exit 0

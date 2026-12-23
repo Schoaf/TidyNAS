@@ -13,14 +13,15 @@ import (
 )
 
 type app struct {
-	auth     *auth
-	volumes  string
-	store    *store
-	groups   *groupIndex
-	scanner  *scanner
-	cleaner  *cleaner
-	thumbs   *thumbnailer
-	analyzer *analyzer
+	auth       *auth
+	volumes    string
+	dataFolder string
+	store      *store
+	groups     *groupIndex
+	scanner    *scanner
+	cleaner    *cleaner
+	thumbs     *thumbnailer
+	analyzer   *analyzer
 
 	// Scanning and cleaning up at the same time would mix up the index.
 	starting     sync.Mutex
@@ -32,7 +33,7 @@ func newApp(volumes, dataFolder string) (*app, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &app{auth: newAuth(), volumes: volumes, store: store, groups: &groupIndex{store: store}}
+	a := &app{auth: newAuth(), volumes: volumes, dataFolder: dataFolder, store: store, groups: &groupIndex{store: store}}
 	a.analyzer = &analyzer{store: store}
 	a.analyzer.onDone = func(state analysisState) {
 		if state.Result == "done" {
@@ -164,6 +165,7 @@ func (a *app) handler() http.Handler {
 	private("POST /api/quarantine/restore", a.restore)
 	private("POST /api/quarantine/delete", a.deleteForever)
 	private("GET /api/decisions", a.listDecisions)
+	private("GET /api/log", a.showLog)
 	private("POST /api/rules", a.addRule)
 	private("PUT /api/rules/{id}", a.changeRule)
 	private("DELETE /api/rules/{id}", a.removeRule)

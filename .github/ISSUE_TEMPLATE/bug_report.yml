@@ -28,4 +28,4 @@ body:
     id: more
     attributes:
       label: Anything else?
-      description: For example the number of files, or messages from the DSM log center. Please remove private names and paths.
+      description: For example the number of files, or lines from the page "Log" in TidyNAS. Please remove private names and paths.

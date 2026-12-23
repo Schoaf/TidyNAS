@@ -153,7 +153,7 @@ Not yet. TidyNAS can be used by local accounts in the administrators group.
 
 ## Help and feedback
 
-- Found a bug or have an idea? Open an [issue](https://github.com/Schoaf/TidyNAS/issues).
+- Found a bug or have an idea? Open an [issue](https://github.com/Schoaf/TidyNAS/issues). The page **Log** in TidyNAS, also under the package in Package Center, shows what went wrong; copy it into the issue.
 - Found a security problem? Please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## Contributing
