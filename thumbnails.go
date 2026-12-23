@@ -46,10 +46,12 @@ type thumbnailer struct {
 	store  *store
 	folder string
 	slots  chan struct{} // limits the memory for decoding
+	// largeSlot is for the large preview someone looks at, so that it doesn't wait behind many small ones.
+	largeSlot chan struct{}
 }
 
 func newThumbnailer(store *store, dataFolder string) *thumbnailer {
-	return &thumbnailer{store, filepath.Join(dataFolder, "thumbnails"), make(chan struct{}, 2)}
+	return &thumbnailer{store, filepath.Join(dataFolder, "thumbnails"), make(chan struct{}, 2), make(chan struct{}, 1)}
 }
 
 func (t *thumbnailer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -84,9 +86,13 @@ func (t *thumbnailer) thumbnail(r *http.Request, file foundFile, size thumbnailS
 		return data, nil
 	}
 
+	slots := t.slots
+	if size.name == "large" {
+		slots = t.largeSlot
+	}
 	select {
-	case t.slots <- struct{}{}:
-		defer func() { <-t.slots }()
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
 	case <-r.Context().Done():
 		return nil, r.Context().Err()
 	}

@@ -128,7 +128,8 @@ function render(main) {
   const addTile = (file, group, isKept, caption) => {
     const tile = { file, group, isKept, isSeen: false, isLoaded: false, hasPreview: false, isTouched: false };
     const settle = (hasPreview) => { tile.isLoaded = true; tile.hasPreview = hasPreview; markSeen(tile); update(); };
-    const image = h("img", { alt: "", draggable: "false", onload: () => settle(true), onerror: () => {
+    // Only photos near the screen are asked for, so that a large preview doesn't wait behind all of them.
+    const image = h("img", { alt: "", draggable: "false", loading: "lazy", onload: () => settle(true), onerror: () => {
       image.replaceWith(h("span", { class: "placeholder" }, nameOf(file).split(".").pop().toUpperCase()));
       settle(false);
     } });
@@ -154,7 +155,12 @@ function render(main) {
   };
 
   const preview = (tile) => {
-    const image = h("img", { alt: "" });
+    const note = h("p", { class: "muted note" });
+    const image = h("img", {
+      alt: "", fetchpriority: "high",
+      onload: () => { image.classList.remove("loading"); note.hidden = true; },
+      onerror: () => { note.textContent = "This photo has no large preview. Open it in File Station with 🔗."; note.hidden = false; },
+    });
     const caption = h("div", { class: "grow path" });
     // Both choices are shown, so that it is clear which one is made, and what it leads to.
     const choose = (isKept) => {
@@ -173,6 +179,10 @@ function render(main) {
     const show = (next) => {
       if (!next) return;
       tile = next;
+      // The photo before stays hidden until this one is there.
+      image.classList.add("loading");
+      note.textContent = "Loading…";
+      note.hidden = false;
       image.src = thumbnailURL(tile.file, "large");
       const { group } = tile;
       if (group) {
@@ -210,7 +220,7 @@ function render(main) {
         else return;
         event.preventDefault();
       },
-    }, image, h("div", { class: "row" }, caption, state, h("button", { onclick: () => dialog.close() }, "Close")));
+    }, h("div", { class: "stage" }, image, note), h("div", { class: "row" }, caption, state, h("button", { onclick: () => dialog.close() }, "Close")));
     show(tile);
     document.body.append(dialog);
     dialog.showModal();
