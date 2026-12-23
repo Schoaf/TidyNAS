@@ -57,7 +57,7 @@ Go through thumbnails of duplicates, of a whole folder, or of probable clutter s
 
 ### Disk space
 
-See which folders and files take up the most space, step into them, and move what you don't need to the quarantine.
+See which folders and files take up the most space, step into them, and move what you don't need to the quarantine. Each folder you open is compared with the disk, so files deleted since the scan no longer count.
 
 ![The largest files on the NAS](docs/screenshots/space.png)
 

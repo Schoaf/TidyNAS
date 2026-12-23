@@ -29,7 +29,8 @@ type sizedFile struct {
 
 type folderSpace struct {
 	folderSize
-	Share   string       `json:"share"` // empty at the top, where the folders are the shares
+	Share   string       `json:"share"`  // empty at the top, where the folders are the shares
+	IsGone  bool         `json:"isGone"` // the folder is not on the disk any more
 	Folders []folderSize `json:"folders"`
 	Largest []sizedFile  `json:"largest"` // directly in the folder
 }
@@ -149,10 +150,27 @@ func (s *store) largestFiles(query groupQuery) ([]sizedFile, error) {
 
 func (a *app) showSpace(r *http.Request) (any, error) {
 	folder := r.URL.Query().Get("folder")
-	if folder != "" {
-		folder = filepath.Clean(folder)
+	if folder == "" {
+		return a.store.space(folder)
 	}
-	return a.store.space(folder)
+	folder = filepath.Clean(folder)
+	result, err := a.store.space(folder)
+	if err != nil {
+		return result, err
+	}
+	// A scan or a cleanup changes the index itself, and the folder is brought up to date the next time.
+	// A shared folder that is gone may only be on a volume that isn't there at the moment.
+	if folder == result.Share || a.scanner.current().IsRunning || a.cleaner.isBusy() {
+		return result, nil
+	}
+	isGone, hasChanged, err := a.store.refreshFolder(folder)
+	if err != nil || !hasChanged {
+		return result, err
+	}
+	a.filesChanged()
+	result, err = a.store.space(folder)
+	result.IsGone = isGone
+	return result, err
 }
 
 func (a *app) listLargest(r *http.Request) (any, error) { return a.store.largestFiles(a.groupQuery(r)) }

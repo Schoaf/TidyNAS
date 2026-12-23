@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 )
@@ -105,4 +107,55 @@ func TestCleanFolder(t *testing.T) {
 	}
 	nas.expectResult(nas.cleaner.restore(quarantineFilter{Batch: batch}, true), 2, 0)
 	nas.expectFiles(map[string]bool{"photo/2024/Wien/a.jpg": true, "photo/2024/Wien/sub/b.jpg": true})
+}
+
+func TestRefreshFolder(t *testing.T) {
+	nas := newTestNAS(t)
+	nas.writeSpace()
+	handler := nas.handler()
+	open := func(name string) folderSpace {
+		t.Helper()
+		response := send(t, handler, "GET", "/api/space?"+url.Values{"folder": {nas.path(name)}}.Encode(), "")
+		expectStatus(t, response, 200)
+		var space folderSpace
+		if err := json.Unmarshal(response.Body.Bytes(), &space); err != nil {
+			t.Fatal(err)
+		}
+		return space
+	}
+	// Only what is right in the folder counts: the new folder needs a scan, and so does the change below Wien.
+	for _, name := range []string{"photo/2024/c_1.mp4", "photo/2024/ä"} {
+		if err := os.RemoveAll(nas.path(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	nas.write("photo/2024/new.jpg", strings.Repeat("n", 20))
+	nas.write("photo/2024/neu/x.jpg", "x")
+	nas.write("photo/2024/Wien/sub/b.jpg", strings.Repeat("b", 60))
+	year := open("photo/2024")
+	if year.Size != 170 || year.Files != 3 || len(year.Folders) != 1 || len(year.Largest) != 1 || year.Largest[0].Path != nas.path("photo/2024/new.jpg") || year.IsGone {
+		t.Errorf("2024 = %+v", year)
+	}
+
+	// A changed file is not a copy any more until a scan has looked at its content.
+	nas.write("photo/2024/Wien/a.jpg", strings.Repeat("a", 120))
+	if wien := open("photo/2024/Wien"); wien.Size != 170 || len(wien.Largest) != 1 || wien.Largest[0].Copies != 0 {
+		t.Errorf("Wien = %+v", wien)
+	}
+	if err := os.RemoveAll(nas.path("photo/2024/Wien")); err != nil {
+		t.Fatal(err)
+	}
+	if wien := open("photo/2024/Wien"); !wien.IsGone || wien.Files != 0 {
+		t.Errorf("gone Wien = %+v", wien)
+	}
+	// Without its parent, a folder may only be on a volume that isn't there at the moment.
+	if err := os.RemoveAll(nas.path("photo/2024")); err != nil {
+		t.Fatal(err)
+	}
+	if lost := open("photo/2024/new"); lost.IsGone {
+		t.Errorf("lost = %+v", lost)
+	}
+	if year, err := nas.store.space(nas.path("photo/2024")); err != nil || year.Size != 20 || len(year.Folders) != 0 {
+		t.Errorf("2024 without Wien = %+v, %v", year, err)
+	}
 }

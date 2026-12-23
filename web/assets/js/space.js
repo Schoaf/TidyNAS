@@ -2,7 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { types } from "./duplicates.js";
-import { api, formatCount, formatSize, h, run } from "./ui.js";
+import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
 
 export const space = { title: "Disk space", render };
 
@@ -55,6 +55,11 @@ function render(main) {
     const current = ++request;
     const data = await api("GET", `space?${new URLSearchParams({ folder })}`);
     if (current !== request) return;
+    if (data.isGone) {
+      toast(`“${nameOf(folder)}” does not exist any more.`);
+      open(folder.slice(0, folder.lastIndexOf("/")));
+      return;
+    }
     const steps = [];
     for (let path = folder; data.share && path.length >= data.share.length; path = path.slice(0, path.lastIndexOf("/"))) steps.unshift(path);
     crumbs.replaceChildren(
@@ -95,7 +100,7 @@ function render(main) {
   more.addEventListener("click", () => run(more, () => loadFiles(true)));
 
   main.append(h("h1", {}, "Disk space"),
-    h("p", { class: "muted" }, "As of the last scan, without recycle bins, snapshots and the quarantine. When you remove a folder, its files go to quarantine and the empty folder stays."),
+    h("p", { class: "muted" }, "As of the last scan, without recycle bins, snapshots and the quarantine. The folder you open is brought up to date: files that are gone leave the list. A new folder in it shows after the next scan. When you remove a folder, its files go to quarantine and the empty folder stays."),
     h("div", { class: "row" }, mode, type, text), crumbs, list, more);
   reload();
   return () => { request++; clearTimeout(timer); };
