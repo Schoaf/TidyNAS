@@ -5,8 +5,8 @@ import { api, formatCount, formatSize, h, loadingIndicator, run, thumbnailURL, t
 
 export const review = { title: "Photo review", render };
 
-const groupsPerPage = 20;
-const photosPerPage = 60;
+// How many photos, or groups of duplicates, are on a page. The choice is kept for the next time.
+const pageSizes = [5, 10, 15, 20, 30, 50];
 
 /** Photos that were probably not meant to stay. Here everything stays unless it is marked. */
 const clutter = {
@@ -29,6 +29,8 @@ function render(main) {
     h("option", { value: "duplicates" }, "Duplicate photos"), h("option", { value: "folder" }, "All photos in a folder"),
     h("optgroup", { label: "Probably clutter" }, Object.entries(clutter).map(([value, { title }]) => h("option", { value }, title))));
   const folder = h("select", { "aria-label": "Folder", hidden: true });
+  const perPage = h("select", { "aria-label": "Per page" }, pageSizes.map((count) => h("option", { value: count }, `${count} per page`)));
+  perPage.value = pageSizes.includes(Number(localStorage.getItem("review-page-size"))) ? localStorage.getItem("review-page-size") : "20";
   const size = h("input", { type: "range", min: 100, max: 360, value: localStorage.getItem("thumbnail-size") ?? 180, "aria-label": "Thumbnail size" });
   const hint = h("p", { class: "muted" });
   const grid = h("div", { class: "photos" });
@@ -231,9 +233,9 @@ function render(main) {
   };
   const showPage = async (current) => {
     const query = isDuplicates()
-      ? `groups?${new URLSearchParams({ type: "photo", offset, limit: groupsPerPage })}`
-      : isClutter() ? `clutter?${new URLSearchParams({ kind: mode.value, offset, limit: photosPerPage })}`
-        : `photos?${new URLSearchParams({ folder: folder.value, offset, limit: photosPerPage })}`;
+      ? `groups?${new URLSearchParams({ type: "photo", offset, limit: perPage.value })}`
+      : isClutter() ? `clutter?${new URLSearchParams({ kind: mode.value, offset, limit: perPage.value })}`
+        : `photos?${new URLSearchParams({ folder: folder.value, offset, limit: perPage.value })}`;
     const page = await api("GET", query);
     if (current !== request) return;
     observer.disconnect();
@@ -313,13 +315,14 @@ function render(main) {
     await load();
   }));
   folder.addEventListener("change", restart);
+  perPage.addEventListener("change", () => { localStorage.setItem("review-page-size", perPage.value); restart(); });
   const resize = () => { grid.style.setProperty("--size", `${size.value}px`); localStorage.setItem("thumbnail-size", size.value); };
   size.addEventListener("input", resize);
   resize();
 
   main.append(
     h("h1", {}, "Photo review"),
-    h("div", { class: "row" }, mode, folder, h("label", { class: "row" }, "Size", size)),
+    h("div", { class: "row" }, mode, folder, h("label", { class: "row" }, "Size", size), h("span", { class: "grow" }), perPage),
     hint,
     loading.element,
     h("p", { class: "muted" }, "Space: large preview · Arrows: move · Enter: keep or remove · L in the preview: later · Shift+click: several at once"),
