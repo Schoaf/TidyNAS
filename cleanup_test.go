@@ -247,6 +247,11 @@ func TestDeleteForever(t *testing.T) {
 	if err := os.MkdirAll(nas.path("photo/"+quarantineFolder+"/old/2019/deep"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	// A shared folder without access to TidyNAS is not looked into.
+	if err := os.Mkdir(nas.path("download"), 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(nas.path("download"), 0o755) })
 	response = send(t, handler, "POST", "/api/quarantine/delete", `{"batch":"`+started.Batch+`"}`)
 	expectStatus(t, response, 200)
 	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil {

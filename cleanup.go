@@ -416,19 +416,27 @@ func removeEmptyFolders(folder string) {
 }
 
 // tidyQuarantines removes the empty folders that are left in the quarantines, also by earlier versions.
+// A folder that can't be removed doesn't stop the others.
 func (c *cleaner) tidyQuarantines() error {
 	shares, err := listShares(c.volumes)
 	if err != nil {
 		return err
 	}
+	var errs []error
 	for _, share := range shares {
+		// Only where TidyNAS was given access can it have moved files to.
+		if !share.IsReadable {
+			continue
+		}
+		quarantine := filepath.Join(share.Path, quarantineFolder)
 		var folders []string
-		err := filepath.WalkDir(filepath.Join(share.Path, quarantineFolder), func(path string, entry fs.DirEntry, err error) error {
+		err := filepath.WalkDir(quarantine, func(path string, entry fs.DirEntry, err error) error {
 			switch {
-			case errors.Is(err, fs.ErrNotExist):
+			case path == quarantine && errors.Is(err, fs.ErrNotExist):
 				return fs.SkipAll
 			case err != nil:
-				return err
+				errs = append(errs, err)
+				return nil
 			case !entry.IsDir():
 			case isLeftover(entry.Name(), true):
 				return fs.SkipDir
@@ -438,18 +446,18 @@ func (c *cleaner) tidyQuarantines() error {
 			return nil
 		})
 		if err != nil {
-			return err
+			errs = append(errs, err)
 		}
 		// The deepest folders first, so that their parents can become empty.
 		for _, folder := range slices.Backward(folders) {
 			if _, err := emptyContent(folder); err == nil {
 				if err := os.RemoveAll(folder); err != nil {
-					return err
+					errs = append(errs, err)
 				}
 			}
 		}
 	}
-	return nil
+	return errors.Join(errs...)
 }
 
 type quarantined struct {
