@@ -19,7 +19,7 @@ const clutter = {
 const nameOf = (file) => file.path.split("/").pop();
 
 function render(main) {
-  let tiles = []; // {file, group, isKept, isSeen, hasPreview, isTouched, element}
+  let tiles = []; // {file, group, isKept, isSkipped, isSeen, hasPreview, isTouched, element}
   let offset = 0;
   let total = 0;
   let lastClicked = null;
@@ -70,7 +70,7 @@ function render(main) {
     }
     for (const tile of tiles) {
       // Never remove what could not be shown, unless it was marked on purpose.
-      if (!tile.isSeen || (!tile.hasPreview && !tile.isTouched)) { result.left++; continue; }
+      if (!tile.isSeen || tile.isSkipped || (!tile.hasPreview && !tile.isTouched)) { result.left++; continue; }
       const { path, version } = tile.file;
       if (tile.isKept) result.keep.push({ path, version });
       else { result.photos.push({ path, version }); result.removed.push(tile); }
@@ -83,7 +83,7 @@ function render(main) {
       const isLeft = !isDuplicates() && !tile.hasPreview && !tile.isTouched && tile.isLoaded;
       tile.element.setAttribute("aria-checked", tile.isKept);
       tile.element.classList.toggle("seen", tile.isSeen && !isLeft);
-      tile.label.textContent = tile.isKept ? "✓ Keep" : isLeft ? "No preview, stays" : tile.isSeen ? "Remove" : "";
+      tile.label.textContent = tile.isSkipped ? "Later" : tile.isKept ? "✓ Keep" : isLeft ? "No preview, stays" : tile.isSeen ? "Remove" : "";
     }
     const { groups, photos, keep, removed, left } = plan();
     const bytes = removed.reduce((sum, tile) => sum + tile.file.size, 0);
@@ -97,7 +97,9 @@ function render(main) {
     skip.disabled = !tiles.length;
   };
 
-  const setKept = (tile, isKept) => { tile.isKept = isKept; tile.isTouched = true; };
+  const setKept = (tile, isKept) => { tile.isKept = isKept; tile.isSkipped = false; tile.isTouched = true; };
+  // A skipped photo is left as it is and comes again the next time.
+  const setSkipped = (tile) => { tile.isSkipped = true; tile.isTouched = true; };
   const toggle = (tile, isRange) => {
     const isKept = !tile.isKept;
     const from = tiles.indexOf(lastClicked);
@@ -153,11 +155,19 @@ function render(main) {
     const image = h("img", { alt: "" });
     const caption = h("div", { class: "grow path" });
     // Both choices are shown, so that it is clear which one is made, and what it leads to.
-    const choose = (isKept) => { setKept(tile, isKept); lastClicked = tile; update(); show(tile); dialog.focus(); };
+    const choose = (isKept) => {
+      if (isKept === undefined) setSkipped(tile);
+      else setKept(tile, isKept);
+      lastClicked = tile;
+      update();
+      show(tile);
+      dialog.focus();
+    };
     const keepButton = h("button", { onclick: () => choose(true) }, "✓ Keep");
+    const skipButton = h("button", { onclick: () => choose(undefined) }, "Later");
     const removeButton = h("button", { onclick: () => choose(false) }, "Remove");
     const outcome = h("span", { class: "muted" });
-    const state = h("div", { class: "row choice" }, h("div", { class: "segmented", role: "group", "aria-label": "This photo" }, keepButton, removeButton), outcome);
+    const state = h("div", { class: "row choice" }, h("div", { class: "segmented", role: "group", "aria-label": "This photo" }, keepButton, skipButton, removeButton), outcome);
     const show = (next) => {
       if (!next) return;
       tile = next;
@@ -178,9 +188,11 @@ function render(main) {
       }
       state.hidden = Boolean(group);
       const isLeft = !tile.hasPreview && !tile.isTouched;
-      keepButton.setAttribute("aria-pressed", tile.isKept || isLeft);
-      removeButton.setAttribute("aria-pressed", !tile.isKept && !isLeft);
-      outcome.textContent = isLeft ? "Stays, because it has no preview. Choose Remove to remove it anyway."
+      keepButton.setAttribute("aria-pressed", !tile.isSkipped && (tile.isKept || isLeft));
+      skipButton.setAttribute("aria-pressed", Boolean(tile.isSkipped));
+      removeButton.setAttribute("aria-pressed", !tile.isSkipped && !tile.isKept && !isLeft);
+      outcome.textContent = tile.isSkipped ? "Stays as it is, and is shown again next time."
+        : isLeft ? "Stays, because it has no preview. Choose Remove to remove it anyway."
         : !tile.isKept ? "Goes to the quarantine when you click Done."
           : isClutter() ? "Stays, and is not shown here again after you click Done." : "Stays.";
     };
@@ -189,6 +201,7 @@ function render(main) {
       onclose: () => { dialog.remove(); tile.element.focus(); },
       onkeydown: (event) => {
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") show(move(tile, event.key));
+        else if (event.key === "l" && !tile.group) choose(undefined);
         else if (event.key === "k" || event.key === "Enter") { toggle(tile, false); show(tile); }
         else if (event.key === " " && event.target.type === "checkbox") return;
         else if (event.key === " ") dialog.close();
@@ -282,8 +295,8 @@ function render(main) {
     } else {
       toast("Marked as intentional.");
     }
-    // What was left alone comes first again, except photos that can't be shown.
-    if (!isDuplicates()) offset += tiles.filter((tile) => tile.isSeen && !tile.hasPreview && !tile.isTouched).length;
+    // What was left alone comes first again, except photos that can't be shown or are for later.
+    if (!isDuplicates()) offset += tiles.filter((tile) => tile.isSeen && (tile.isSkipped || (!tile.hasPreview && !tile.isTouched))).length;
     await load();
   }).then(update));
   mode.addEventListener("change", () => run(null, async () => {
@@ -309,7 +322,7 @@ function render(main) {
     h("div", { class: "row" }, mode, folder, h("label", { class: "row" }, "Size", size)),
     hint,
     loading.element,
-    h("p", { class: "muted" }, "Space: large preview · Arrows: move · Enter: keep or remove · Shift+click: several at once"),
+    h("p", { class: "muted" }, "Space: large preview · Arrows: move · Enter: keep or remove · L in the preview: later · Shift+click: several at once"),
     grid, bar,
   );
   restart();
