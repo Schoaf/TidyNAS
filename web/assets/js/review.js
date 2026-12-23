@@ -141,6 +141,8 @@ function render(main) {
         event.preventDefault();
       },
     }, image, tile.label, h("span", { class: group ? "caption full" : "caption" }, h("bdi", {}, ...[caption].flat())));
+    // Without a preview, File Station is the way to look at a photo.
+    if (file.problem) tile.element.append(Object.assign(fileStationLink(file.path), { className: "quiet icon open" }));
     tiles.push(tile);
     observer.observe(tile.element);
     image.src = thumbnailURL(file, "small");
