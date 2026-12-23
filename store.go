@@ -99,6 +99,8 @@ var migrations = []string{`
 	ALTER TABLE folders ADD COLUMN project INTEGER NOT NULL DEFAULT 0;
 `, `
 	ALTER TABLE quarantine ADD COLUMN kept TEXT NOT NULL DEFAULT '';
+`, `
+	ALTER TABLE details ADD COLUMN problem TEXT NOT NULL DEFAULT '';
 `}
 
 type store struct {

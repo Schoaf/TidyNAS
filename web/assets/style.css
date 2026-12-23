@@ -181,3 +181,4 @@ table.quarantine td { vertical-align: top; }
 table.quarantine td.actions { white-space: nowrap; text-align: right; }
 table.quarantine td.actions button + button { margin-left: .4rem; }
 pre.log { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85em; max-height: 70vh; overflow: auto; margin: .5rem 0 0; }
+.photo .caption .problem { color: var(--muted); }

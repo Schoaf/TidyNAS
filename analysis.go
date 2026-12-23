@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"io"
 	"log"
@@ -173,10 +174,11 @@ func (a *analyzer) run(ctx context.Context) error {
 }
 
 // withoutDetails returns the files that were not read yet, or whose picture was not available.
+// A damaged file is read again only when it changes.
 func (s *store) withoutDetails(step analysisStep) ([]indexedFile, error) {
 	files, err := s.queryIndexed(`SELECT files.path, files.size, files.mtime, files.hash FROM files
 		LEFT JOIN details ON details.path = files.path AND details.version = files.size || '-' || files.mtime
-			AND (details.maker = ? OR details.maker LIKE ? || ' %') AND length(details.prints) > 0
+			AND (details.maker = ? OR details.maker LIKE ? || ' %') AND (length(details.prints) > 0 OR details.problem <> '')
 		WHERE details.path IS NULL ORDER BY files.path`, step.maker, step.maker)
 	return slices.DeleteFunc(files, func(file indexedFile) bool {
 		return fileType(file.path) != step.kind || isSystemFile(filepath.Base(file.path))
@@ -184,7 +186,7 @@ func (s *store) withoutDetails(step analysisStep) ([]indexedFile, error) {
 }
 
 func (a *analyzer) analyze(ctx context.Context, step analysisStep, file indexedFile) error {
-	var data string
+	var data, problem string
 	var prints []byte
 	// An identical file was read already.
 	err := a.store.QueryRow(`SELECT data, prints FROM files JOIN details ON details.path = files.path
@@ -196,8 +198,10 @@ func (a *analyzer) analyze(ctx context.Context, step analysisStep, file indexedF
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		// Unknown formats, too large pictures and files that are gone are no damage.
 		if err != nil && !errors.Is(err, image.ErrFormat) && !errors.Is(err, errNoHeader) && !errors.Is(err, os.ErrNotExist) {
 			log.Printf("look into %s: %v", file.path, err)
+			problem = err.Error()
 		}
 		var encoded []byte
 		encoded, err = json.Marshal(found)
@@ -209,9 +213,10 @@ func (a *analyzer) analyze(ctx context.Context, step analysisStep, file indexedF
 	if prints == nil {
 		prints = []byte{}
 	}
-	_, err = a.store.Exec(`INSERT INTO details (path, version, maker, data, prints) VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT (path) DO UPDATE SET version = excluded.version, maker = excluded.maker, data = excluded.data, prints = excluded.prints`,
-		file.path, file.version(), step.maker, data, prints)
+	_, err = a.store.Exec(`INSERT INTO details (path, version, maker, data, prints, problem) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT (path) DO UPDATE SET version = excluded.version, maker = excluded.maker, data = excluded.data,
+			prints = excluded.prints, problem = excluded.problem`,
+		file.path, file.version(), step.maker, data, prints, problem)
 	return err
 }
 
@@ -219,8 +224,7 @@ func readDetails(ctx context.Context, step analysisStep, file foundFile) (found 
 	// A damaged file must not end the whole package.
 	defer func() {
 		if problem := recover(); problem != nil {
-			log.Printf("look into %s: %v", file.path, problem)
-			found, prints, err = details{}, nil, image.ErrFormat
+			found, prints, err = details{}, nil, fmt.Errorf("%v", problem)
 		}
 	}()
 	_, err = hashUnchanged(file, func(open *os.File) (string, error) {

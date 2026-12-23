@@ -83,7 +83,8 @@ func (s *store) contentCount(folder string) (int, error) {
 
 type photo struct {
 	fileRef
-	Size int64 `json:"size"`
+	Size    int64  `json:"size"`
+	Problem string `json:"problem,omitempty"` // why TidyNAS could not read it
 }
 
 type photoPage struct {
@@ -108,7 +109,7 @@ func (s *store) unreviewedPhotos(folder string, visit func(photo)) error {
 			return err
 		}
 		if fileType(file.path) == "photo" && file.version() != reviewed {
-			visit(photo{fileRef{file.path, file.version()}, file.size})
+			visit(photo{fileRef: fileRef{file.path, file.version()}, Size: file.size})
 		}
 	}
 	return rows.Err()

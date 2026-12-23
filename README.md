@@ -51,7 +51,7 @@ Only the suggested file is selected to stay. Without a clear suggestion, you cho
 
 ### Photo review
 
-Go through thumbnails of duplicates, of a whole folder, or of probable clutter such as screenshots, photographed receipts and blurred or dark photos, and mark only what you want to keep. Keyboard shortcuts make it quick. Photos that were not on the screen are left alone.
+Go through thumbnails of duplicates, of a whole folder, or of probable clutter such as screenshots, photographed receipts, blurred or dark photos and broken photos that can't be read, and mark only what you want to keep. Keyboard shortcuts make it quick. Photos that were not on the screen are left alone.
 
 ![Photo review with one copy of each group marked to keep](docs/screenshots/review.png)
 

@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -52,7 +53,21 @@ func TestClutter(t *testing.T) {
 	nas.write("photo/black.jpg", encode(t, image.NewRGBA(image.Rect(0, 0, 640, 480)), 640, 92, ""))
 	nas.write("photo/Bildschirmfoto 2024.jpg", encode(t, sharp, 300, 92, ""))
 	nas.write("photo/broken.jpg", "nonsense")
+	// A photo that ends too early.
+	whole := encode(t, sharp, 640, 92, "")
+	nas.write("photo/damaged.jpg", whole[:len(whole)/2])
+	nas.write("video/damaged.jpg.mp4", "x")
 	nas.analyze()
+	page, err := nas.store.clutterPage(clutterBroken, nil, 0, 50)
+	if err != nil || len(page.Photos) != 1 || page.Photos[0].Path != nas.path("photo/damaged.jpg") || page.Photos[0].Problem == "" {
+		t.Errorf("broken = %+v, %v", page, err)
+	}
+	// It is not read again until it changes.
+	photos := analysisSteps()[slices.IndexFunc(analysisSteps(), func(step analysisStep) bool { return step.kind == "photo" })]
+	files, err := nas.store.withoutDetails(photos)
+	if err != nil || slices.ContainsFunc(files, func(file indexedFile) bool { return strings.HasSuffix(file.path, "damaged.jpg") }) {
+		t.Errorf("to read again = %v, %v", files, err)
+	}
 	for kind, want := range map[string]string{
 		clutterDocument: "note.jpg", clutterFailed: "black.jpg blurred.jpg", clutterScreenshot: "Bildschirmfoto 2024.jpg",
 	} {

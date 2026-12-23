@@ -16,9 +16,10 @@ const (
 	clutterScreenshot = "screenshot"
 	clutterDocument   = "document" // notes, receipts, letters and whiteboards
 	clutterFailed     = "failed"   // blurred or nearly black
+	clutterBroken     = "broken"   // damaged, so that TidyNAS could not read them
 )
 
-var clutterKinds = []string{clutterScreenshot, clutterDocument, clutterFailed}
+var clutterKinds = []string{clutterScreenshot, clutterDocument, clutterFailed, clutterBroken}
 
 var (
 	screenshotName = regexp.MustCompile(`(?i)(screen[\s_-]?shot|screen[\s_-]?capture|bildschirm(foto|aufnahme|kopie)|capture d.écran|schermata|captura de pantalla)`)
@@ -92,25 +93,35 @@ func findClutter(ctx context.Context, s *store, photos []analyzedFile) error {
 // clutterPage returns the photos of a kind that were not looked at yet, the most certain ones first.
 func (s *store) clutterPage(kind string, pending map[string]bool, offset, limit int) (photoPage, error) {
 	page := photoPage{Photos: []photo{}}
-	rows, err := s.Query(`SELECT files.path, size, mtime FROM clutter
+	query := `SELECT files.path, size, mtime, problem FROM clutter
 		JOIN files ON files.path = clutter.path
 		JOIN details ON details.path = files.path AND details.version = size || '-' || mtime
 		LEFT JOIN reviewed ON reviewed.path = files.path AND reviewed.version = size || '-' || mtime
-		WHERE kind = ? AND reviewed.path IS NULL ORDER BY score DESC, files.path`, kind)
+		WHERE kind = ? AND reviewed.path IS NULL ORDER BY score DESC, files.path`
+	arguments := []any{kind}
+	if kind == clutterBroken {
+		query = `SELECT files.path, size, mtime, problem FROM details
+			JOIN files ON files.path = details.path AND details.version = size || '-' || mtime
+			LEFT JOIN reviewed ON reviewed.path = files.path AND reviewed.version = size || '-' || mtime
+			WHERE problem <> '' AND reviewed.path IS NULL ORDER BY files.path`
+		arguments = nil
+	}
+	rows, err := s.Query(query, arguments...)
 	if err != nil {
 		return page, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var file foundFile
-		if err := rows.Scan(&file.path, &file.size, &file.mtime); err != nil {
+		var problem string
+		if err := rows.Scan(&file.path, &file.size, &file.mtime, &problem); err != nil {
 			return page, err
 		}
-		if pending[file.path] {
+		if pending[file.path] || (kind == clutterBroken && fileType(file.path) != "photo") {
 			continue
 		}
 		if page.Total >= offset && len(page.Photos) < limit {
-			page.Photos = append(page.Photos, photo{fileRef{file.path, file.version()}, file.size})
+			page.Photos = append(page.Photos, photo{fileRef{file.path, file.version()}, file.size, problem})
 		}
 		page.Total++
 	}

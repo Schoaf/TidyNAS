@@ -13,6 +13,7 @@ const clutter = {
   screenshot: { title: "Screenshots", hint: "Found by their name, by a note in the file, or by the shape of a phone screen." },
   document: { title: "Notes, receipts and documents", hint: "Photos that look like writing on paper, the most certain ones first. Letters, recipes or certificates can be among them, so look closely." },
   failed: { title: "Blurred or dark photos", hint: "Photos without any sharp part, or nearly black ones. Fog or a soft background can look the same." },
+  broken: { title: "Broken photos", hint: "Photos TidyNAS could not read, because they are damaged or cut off. Some still open in other apps, so look at them in File Station first." },
 };
 
 const nameOf = (file) => file.path.split("/").pop();
@@ -165,7 +166,8 @@ function render(main) {
               markedPath(copy.file, group.comparison), " ", fileStationLink(copy.file.path)),
             h("span", { class: `part ${group.comparison.date[0]}` }, new Date(copy.file.modified).toLocaleDateString())))));
       } else {
-        caption.replaceChildren(`${tile.file.path} (${formatSize(tile.file.size)}) `, fileStationLink(tile.file.path));
+        caption.replaceChildren(`${tile.file.path} (${formatSize(tile.file.size)}) `, fileStationLink(tile.file.path),
+          tile.file.problem ? h("div", { class: "muted" }, tile.file.problem) : "");
       }
       state.hidden = Boolean(group);
       state.textContent = tile.isKept ? "✓ Keep" : "Remove";
@@ -228,7 +230,8 @@ function render(main) {
             ].filter(Boolean))))));
       }
     } else {
-      grid.append(...page.photos.map((file) => addTile(file, null, isClutter(), nameOf(file))));
+      grid.append(...page.photos.map((file) => addTile(file, null, isClutter(),
+        file.problem ? [nameOf(file), " ", h("span", { class: "problem" }, file.problem)] : nameOf(file))));
     }
     if (!tiles.length && offset > 0) { offset = 0; await load(); return; }
     hint.textContent = isDuplicates()
@@ -255,9 +258,10 @@ function render(main) {
     return load();
   }).then(update));
   done.addEventListener("click", () => run(done, async () => {
-    const { groups, photos, keep, removed, withoutKeeper } = plan();
+    const { groups, photos, keep, removed, left, withoutKeeper } = plan();
     if (withoutKeeper && !confirm(`In ${formatCount(withoutKeeper, "group")} no photo is marked to keep. Remove all copies?`)) return;
-    if (!isDuplicates() && photos.length && !keep.length
+    // Photos without a preview stay, so with them not all are removed.
+    if (!isDuplicates() && photos.length && !keep.length && !left
       && !confirm(`No photo is marked to keep. Remove all ${photos.length}?`)) return;
     // Groups where everything stays are remembered as intentional duplicates.
     for (const group of groups.filter((candidate) => !candidate.remove.length)) await api("PUT", `groups/${group.hash}/keep`);
