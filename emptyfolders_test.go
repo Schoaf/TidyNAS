@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -32,6 +33,14 @@ func TestEmptyFolders(t *testing.T) {
 			list = append(list, strings.TrimPrefix(folder.Path, nas.path("photo")+"/"))
 		}
 		return strings.Join(list, " ")
+	}
+	// What is left in them is told by kind.
+	folders, err := nas.store.emptyFolders(nas.path("photo/old"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(folders[0].Leftovers, folders[1].Leftovers, folders[2].Leftovers, folders[2].Folders); got != "map[@eaDir:1 Thumbs.db:1] map[._*:1] map[] 1" {
+		t.Errorf("contents = %s", got)
 	}
 	// The empty file has a name that may matter, so its folder is not empty.
 	if got := names(""); got != "bare full/empty old" {

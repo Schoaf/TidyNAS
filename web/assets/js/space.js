@@ -2,7 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { types } from "./duplicates.js";
-import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, run } from "./ui.js";
 
 export const space = { title: "Disk space", render };
 
@@ -53,9 +53,8 @@ function render(main) {
 
   const loadFolder = async () => {
     const current = ++request;
-    const [data, empty] = await Promise.all([api("GET", `space?${new URLSearchParams({ folder })}`), api("GET", `empty-folders?${new URLSearchParams({ folder })}`)]);
+    const data = await api("GET", `space?${new URLSearchParams({ folder })}`);
     if (current !== request) return;
-    showEmpty(empty);
     const steps = [];
     for (let path = folder; data.share && path.length >= data.share.length; path = path.slice(0, path.lastIndexOf("/"))) steps.unshift(path);
     crumbs.replaceChildren(
@@ -75,7 +74,6 @@ function render(main) {
     const files = await api("GET", `space/files?${query}`);
     if (current !== request) return;
     crumbs.replaceChildren();
-    emptySection.replaceChildren();
     if (!isMore) {
       largest = files[0]?.size || 1;
       list.replaceChildren(files.length ? h("ul", { class: "space panel" }) : h("p", { class: "muted" }, "No files to show."));
@@ -83,42 +81,6 @@ function render(main) {
     list.querySelector("ul")?.append(...files.map((file) => fileRow(file, true)));
     shown += files.length;
     more.hidden = files.length < filesPerPage;
-  };
-
-  const emptySection = h("section");
-  const showEmpty = (folders) => {
-    if (!folders.length) { emptySection.replaceChildren(); return; }
-    const boxes = folders.map((item) => h("input", { type: "checkbox", "aria-label": `Remove ${item.path}`, onchange: () => update() }));
-    const all = h("input", { type: "checkbox", "aria-label": "Select all", onchange: () => { for (const box of boxes) box.checked = all.checked; update(); } });
-    const remove = h("button", { class: "primary", onclick: () => run(remove, async () => {
-      const chosen = folders.filter((_, index) => boxes[index].checked).map((item) => item.path);
-      const result = await api("POST", "empty-folders/remove", chosen);
-      if (result.failed.length) {
-        const [first] = result.failed;
-        toast(`${formatCount(result.failed.length, "folder was", "folders were")} not removed. ${first.path.split("/").pop()}: ${first.message}`, { isError: true });
-      }
-      if (result.done) {
-        toast(`${formatCount(result.done, "empty folder")} removed.`, {
-          action: "Undo", onAction: () => run(null, async () => { await api("POST", `empty-folders/${result.batch}/restore`); reload(); }),
-        });
-      }
-      reload();
-    }) });
-    const update = () => {
-      const count = boxes.filter((box) => box.checked).length;
-      remove.textContent = `Remove ${count}`;
-      remove.disabled = !count;
-      all.checked = count === boxes.length;
-    };
-    emptySection.replaceChildren(
-      h("h2", {}, `Empty folders (${folders.length}${folders.length >= 500 ? "+" : ""})`),
-      h("p", { class: "muted" }, "Folders without any file, also below them. Thumbnails of DSM and notes of macOS and Windows such as .DS_Store or Thumbs.db go with them. A new file since the scan keeps a folder."),
-      h("div", { class: "panel" },
-        h("div", { class: "row" }, h("label", { class: "row grow" }, all, "All"), remove),
-        h("ul", { class: "files" }, folders.map((item, index) => h("li", {},
-          h("label", { class: "grow path" }, boxes[index], " ", item.path.slice(folder.length ? folder.length + 1 : 0), " ", fileStationLink(`${item.path}/`)),
-          item.leftovers > 0 && h("span", { class: "muted" }, `only ${formatCount(item.leftovers, "system file")}`))))));
-    update();
   };
 
   const reload = () => run(null, () => {
@@ -134,7 +96,7 @@ function render(main) {
 
   main.append(h("h1", {}, "Disk space"),
     h("p", { class: "muted" }, "As of the last scan, without recycle bins, snapshots and the quarantine. When you remove a folder, its files go to quarantine and the empty folder stays."),
-    h("div", { class: "row" }, mode, type, text), crumbs, list, more, emptySection);
+    h("div", { class: "row" }, mode, type, text), crumbs, list, more);
   reload();
   return () => { request++; clearTimeout(timer); };
 }

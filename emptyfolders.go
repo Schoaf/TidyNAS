@@ -28,14 +28,30 @@ func isLeftover(name string, isFolder bool) bool {
 
 type emptyFolder struct {
 	Path string `json:"path"`
-	// Leftovers are files such as thumbnails, which go together with the folder.
-	Leftovers int `json:"leftovers"`
+	emptyContents
 }
 
-// emptyContent counts the leftovers in a folder and the folders below it. It fails when anything else is there.
+// emptyContents is what an empty folder still holds.
+type emptyContents struct {
+	// Leftovers are files such as thumbnails, which go together with the folder, counted by their kind:
+	// the name, or @eaDir and ._* for the thumbnails of DSM and the resource parts of Mac files.
+	Leftovers map[string]int `json:"leftovers"`
+	// Folders are the empty folders below it.
+	Folders int `json:"folders"`
+}
+
+// leftoverKind names the kind of leftover a file is.
+func leftoverKind(name string) string {
+	if strings.HasPrefix(name, "._") {
+		return "._*"
+	}
+	return name
+}
+
+// emptyContent tells what is in a folder and the folders below it. It fails when anything else than leftovers is there.
 // Even an empty file counts as content, because its name can be what matters.
-func emptyContent(folder string) (int, error) {
-	leftovers := 0
+func emptyContent(folder string) (emptyContents, error) {
+	contents := emptyContents{Leftovers: map[string]int{}}
 	err := filepath.WalkDir(folder, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -43,17 +59,18 @@ func emptyContent(folder string) (int, error) {
 		switch {
 		case path == folder:
 		case isLeftover(entry.Name(), entry.IsDir()):
-			leftovers++
+			contents.Leftovers[leftoverKind(entry.Name())]++
 			if entry.IsDir() {
 				return fs.SkipDir
 			}
 		case entry.IsDir() && !isSkippedFolder(entry.Name()):
+			contents.Folders++
 		default:
 			return errNotEmpty
 		}
 		return nil
 	})
-	return leftovers, err
+	return contents, err
 }
 
 var errNotEmpty = userError{message: "The folder is not empty any more."}
@@ -100,8 +117,8 @@ func (s *store) emptyFolders(below string) ([]emptyFolder, error) {
 			continue
 		}
 		// New files may have come since the scan.
-		if leftovers, err := emptyContent(path); err == nil {
-			result = append(result, emptyFolder{path, leftovers})
+		if contents, err := emptyContent(path); err == nil {
+			result = append(result, emptyFolder{path, contents})
 		}
 	}
 	return result, nil

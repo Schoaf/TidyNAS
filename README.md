@@ -57,9 +57,13 @@ Go through thumbnails of duplicates, of a whole folder, or of probable clutter s
 
 ### Disk space
 
-See which folders and files take up the most space, step into them, and move what you don't need to the quarantine. Empty folders are listed too, also those left over after a cleanup.
+See which folders and files take up the most space, step into them, and move what you don't need to the quarantine.
 
 ![The largest files on the NAS](docs/screenshots/space.png)
+
+### Empty folders
+
+List the folders without any file, also those left over after a cleanup, with what the system still keeps in them, such as DSM thumbnails or Thumbs.db. Remove them in one go and undo it right after.
 
 ### Quarantine
 
