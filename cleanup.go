@@ -85,6 +85,10 @@ func newCleaner(store *store, volumes string, onChange func()) (*cleaner, error)
 	if err := c.recover(); err != nil {
 		return nil, err
 	}
+	// Before any job, so that no folder is removed that a file is about to move into.
+	if err := c.tidyQuarantines(); err != nil {
+		log.Printf("tidy the quarantine: %v", err)
+	}
 	c.worker.Go(c.work)
 	return c, nil
 }
@@ -401,10 +405,51 @@ func renameToNew(from, to string) error {
 }
 
 // removeEmptyFolders removes a folder of the quarantine and its parents, as long as they are empty.
+// Thumbnails that DSM made of the files in there go with them, as in removeEmptyFolder.
 func removeEmptyFolders(folder string) {
-	for strings.Contains(folder, "/"+quarantineFolder) && os.Remove(folder) == nil {
+	for strings.Contains(folder, "/"+quarantineFolder) {
+		if _, err := emptyContent(folder); err != nil || os.RemoveAll(folder) != nil {
+			return
+		}
 		folder = filepath.Dir(folder)
 	}
+}
+
+// tidyQuarantines removes the empty folders that are left in the quarantines, also by earlier versions.
+func (c *cleaner) tidyQuarantines() error {
+	shares, err := listShares(c.volumes)
+	if err != nil {
+		return err
+	}
+	for _, share := range shares {
+		var folders []string
+		err := filepath.WalkDir(filepath.Join(share.Path, quarantineFolder), func(path string, entry fs.DirEntry, err error) error {
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return fs.SkipAll
+			case err != nil:
+				return err
+			case !entry.IsDir():
+			case isLeftover(entry.Name(), true):
+				return fs.SkipDir
+			default:
+				folders = append(folders, path)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		// The deepest folders first, so that their parents can become empty.
+		for _, folder := range slices.Backward(folders) {
+			if _, err := emptyContent(folder); err == nil {
+				if err := os.RemoveAll(folder); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
 }
 
 type quarantined struct {
@@ -525,7 +570,7 @@ func (c *cleaner) restore(filter quarantineFilter, isUndo bool) string {
 }
 
 func (c *cleaner) deleteForever(filter quarantineFilter) string {
-	return c.forEach(filter, func(context.Context, *cleanupResult) error { return nil }, func(item quarantined) error {
+	return c.forEach(filter, func(context.Context, *cleanupResult) error { return c.tidyQuarantines() }, func(item quarantined) error {
 		// A missing file may only be on a volume that isn't there at the moment, so keep its record then.
 		if err := os.Remove(item.stored); err != nil {
 			return err

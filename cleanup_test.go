@@ -241,6 +241,12 @@ func TestDeleteForever(t *testing.T) {
 	expectStatus(t, send(t, handler, "POST", "/api/quarantine/delete", `{}`), 400)
 	expectStatus(t, send(t, handler, "POST", "/api/quarantine/restore", `{}`), 400)
 	nas.expectResult(nas.cleaner.deleteForever(quarantineFilter{Batch: "other"}), 0, 0)
+	// DSM makes thumbnails in the quarantine too, and earlier versions left empty folders behind.
+	batches, _ := filepath.Glob(nas.path("photo/" + quarantineFolder + "/*"))
+	nas.write(strings.TrimPrefix(batches[0], nas.path("")+"/")+"/@eaDir/b.jpg/SYNOPHOTO_THUMB_S.jpg", "x")
+	if err := os.MkdirAll(nas.path("photo/"+quarantineFolder+"/old/2019/deep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	response = send(t, handler, "POST", "/api/quarantine/delete", `{"batch":"`+started.Batch+`"}`)
 	expectStatus(t, response, 200)
 	if err := json.Unmarshal(response.Body.Bytes(), &started); err != nil {
