@@ -152,7 +152,12 @@ function render(main) {
   const preview = (tile) => {
     const image = h("img", { alt: "" });
     const caption = h("div", { class: "grow path" });
-    const state = h("button", { onclick: () => { toggle(tile, false); show(tile); } });
+    // Both choices are shown, so that it is clear which one is made, and what it leads to.
+    const choose = (isKept) => { setKept(tile, isKept); lastClicked = tile; update(); show(tile); dialog.focus(); };
+    const keepButton = h("button", { onclick: () => choose(true) }, "✓ Keep");
+    const removeButton = h("button", { onclick: () => choose(false) }, "Remove");
+    const outcome = h("span", { class: "muted" });
+    const state = h("div", { class: "row choice" }, h("div", { class: "segmented", role: "group", "aria-label": "This photo" }, keepButton, removeButton), outcome);
     const show = (next) => {
       if (!next) return;
       tile = next;
@@ -172,8 +177,12 @@ function render(main) {
           tile.file.problem ? h("div", { class: "muted" }, tile.file.problem) : "");
       }
       state.hidden = Boolean(group);
-      state.textContent = tile.isKept ? "✓ Keep" : "Remove";
-      state.classList.toggle("primary", tile.isKept);
+      const isLeft = !tile.hasPreview && !tile.isTouched;
+      keepButton.setAttribute("aria-pressed", tile.isKept || isLeft);
+      removeButton.setAttribute("aria-pressed", !tile.isKept && !isLeft);
+      outcome.textContent = isLeft ? "Stays, because it has no preview. Choose Remove to remove it anyway."
+        : !tile.isKept ? "Goes to the quarantine when you click Done."
+          : isClutter() ? "Stays, and is not shown here again after you click Done." : "Stays.";
     };
     const dialog = h("dialog", {
       class: "preview", tabindex: -1,
