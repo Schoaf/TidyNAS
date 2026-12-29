@@ -2,7 +2,7 @@
 import { cleanUp } from "./cleanup.js";
 import { fileStationLink } from "./dsm.js";
 import { types } from "./duplicates.js";
-import { api, formatCount, formatSize, h, run, toast } from "./ui.js";
+import { api, formatCount, formatSize, h, loadingIndicator, run, toast } from "./ui.js";
 
 export const space = { title: "Disk space", render };
 
@@ -16,6 +16,8 @@ function render(main) {
   const crumbs = h("div", { class: "row crumbs" });
   const list = h("div");
   const more = h("button", { hidden: true }, "Show more");
+  const loadingFolder = loadingIndicator("Reading the folder…");
+  const loadingFiles = loadingIndicator("Loading files…");
   let folder = "";
   let shown = 0;
   let request = 0;
@@ -88,10 +90,20 @@ function render(main) {
     more.hidden = files.length < filesPerPage;
   };
 
-  const reload = () => run(null, () => {
+  const reload = () => run(null, async () => {
     const isFolders = mode.value === "folders";
     type.hidden = text.hidden = isFolders;
-    return isFolders ? loadFolder() : loadFiles(false);
+    const loading = isFolders ? loadingFolder : loadingFiles;
+    (isFolders ? loadingFiles : loadingFolder).stop();
+    loading.start();
+    const pending = isFolders ? loadFolder() : loadFiles(false);
+    const current = request;
+    try {
+      await pending;
+    } finally {
+      // A newer load has its own spinner.
+      if (current === request) loading.stop();
+    }
   });
   let timer;
   mode.addEventListener("change", reload);
@@ -101,7 +113,7 @@ function render(main) {
 
   main.append(h("h1", {}, "Disk space"),
     h("p", { class: "muted" }, "As of the last scan, without recycle bins, snapshots and the quarantine. The folder you open is brought up to date: files that are gone leave the list. A new folder in it shows after the next scan. When you remove a folder, its files go to quarantine and the empty folder stays."),
-    h("div", { class: "row" }, mode, type, text), crumbs, list, more);
+    h("div", { class: "row" }, mode, type, text), crumbs, loadingFolder.element, loadingFiles.element, list, more);
   reload();
-  return () => { request++; clearTimeout(timer); };
+  return () => { request++; clearTimeout(timer); loadingFolder.stop(); loadingFiles.stop(); };
 }
